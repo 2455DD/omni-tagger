@@ -1,0 +1,16 @@
+[project]
+name = "image-renamer"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "deepdanbooru",
+    "hydrus-api>=5.1.1",
+    "loguru>=0.7.3",
+    "onnxruntime-gpu==1.19.0",
+    "typer>=0.24.1",
+]
+
+[tool.uv.sources]
+deepdanbooru = { git = "https://github.com/KichangKim/DeepDanbooru", rev = "master" }
