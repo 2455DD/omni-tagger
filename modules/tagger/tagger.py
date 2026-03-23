@@ -9,9 +9,7 @@ from typing import Any, Tuple, Dict
 from PIL import Image
 from pathlib import Path
 from loguru import logger
-
-from . import dbimutils
-from .onnx_helper import OnnxHelper
+from .onnx import OnnxModel
 
 tag_escape_pattern = re.compile(r'([\\()])')
 use_cpu = True
@@ -32,28 +30,62 @@ class TaggerModel:
         self.model_name = model_name
         self.model_info = self.REGISTRY[model_name]
 
-        self.is_rating: bool = self.model_info.get("is_rating", False)
+        self.has_rating: bool = self.model_info.get("is_rating", False)
         self.num_rating: int = self.model_info.get("num_rating", 0)
+        self.checkpoint_path = self.model_info.get("checkpoint_path", None)
+        tag_path = self.model_info.get("tag_path", None)
+        if tag_path is None:
+            raise ValueError(
+                f"Model {model_name} doesn't have a tag_path field in metainfo.yaml")
 
+        if self.checkpoint_path is None:
+            raise ValueError(
+                f"Model {model_name} does not have a checkpoint_path field in metainfo.yaml.")
         # TODO: Load the Model
-
+        if self.checkpoint_path.endswith(".onnx"):
+            self.model = OnnxModel(self.checkpoint_path)
         # TODO: Load the Preprocessor Chain
 
-        # TODO: Prepare tag candidates and
+        # TODO: Prepare tag candidates
 
-    def tag(self, 
+        self.tags = pd.read_csv(tag_path)
+
+    def tag(self,
             image: Image,
-            enable_auto_namespace:bool=False,) -> Tuple[
+            enable_auto_namespace: bool = False,
+            rating_only: bool = False) -> Tuple[
         Dict[str, float],  # rating confidents
         Dict[str, float]  # tag confidents
     ]:
-        pass
+        image = self.preprocess(image)
+        tag_confidents = self.model(image)
+        rating = "none"
+        if self.has_rating:
+            # first X items are for rating
+            ratings = dict(tag_confidents[:self.num_rating].values)
+
+            # rest are regular tags
+            tags = dict(tag_confidents[self.num_rating:].values)
+
+            ratings["none"] = 0.0
+            for key in ratings.keys():
+                if ratings[key] > ratings[rating]:
+                    rating = key
+        else:
+            tags = dict(tag_confidents.values)  # all tags are regular tags
+
+        clipped_tags = []
+        # Select Rating Tags
+
+        return ratings, tags
 
     @classmethod
     def BUILD_REGISTRY(cls):
         """Build the model registry by scanning the `models` directory."""
 
-        model_root_path = Path(typer.get_app_dir("omni-tagger"))/"models"
+        # root_path = typer.get_app_dir("omni-tagger")
+        root_path = Path(__file__).parent.parent.parent
+        model_root_path = Path()/"models"
         for iter_path in model_root_path.iterdir():
             if not iter_path.is_dir():
                 continue
@@ -68,13 +100,15 @@ class TaggerModel:
 
             except yaml.YAMLError as e:
                 # 捕获所有 YAML 语法错误
+                meta_info_path = iter_path/"metainfo.yaml"
                 logger.error(
-                    f"Bad YAML Syntax in {iter_path/"metainfo.yaml"}. Please check about indent and illegal character:\n {e}")
+                    f"Bad YAML Syntax in {meta_info_path}. Please check about indent and illegal character:\n {e}")
                 continue
 
             except UnicodeDecodeError:
+                meta_info_path = iter_path/"metainfo.yaml"
                 logger.error(
-                    f"File Encoding Error in {iter_path/"metainfo.yaml"}. Please save your YAML using UTF-8 encoding.")
+                    f"File Encoding Error in {meta_info_path}. Please save your YAML using UTF-8 encoding.")
                 continue
             except Exception as e:
                 logger.error(
