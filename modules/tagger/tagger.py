@@ -10,7 +10,6 @@ from PIL import Image
 from pathlib import Path
 from loguru import logger
 from .onnx import OnnxModel
-
 tag_escape_pattern = re.compile(r'([\\()])')
 use_cpu = True
 
@@ -41,9 +40,14 @@ class TaggerModel:
         if self.checkpoint_path is None:
             raise ValueError(
                 f"Model {model_name} does not have a checkpoint_path field in metainfo.yaml.")
-        # TODO: Load the Model
-        if self.checkpoint_path.endswith(".onnx"):
+        else:
+            self.checkpoint_path = Path(self.checkpoint_path)
+            if not self.checkpoint_path.is_file():
+                raise FileNotFoundError(self.checkpoint_path)
+        if self.checkpoint_path.suffix == ".onnx":
             self.model = OnnxModel(self.checkpoint_path)
+        else:
+            raise NotImplementedError("Only support ONNX right now")
         # TODO: Load the Preprocessor Chain
 
         # TODO: Prepare tag candidates
@@ -53,7 +57,8 @@ class TaggerModel:
     def tag(self,
             image: Image,
             enable_auto_namespace: bool = False,
-            rating_only: bool = False) -> Tuple[
+            rating_only: bool = False,
+            threshold: float = 0.7) -> Tuple[
         Dict[str, float],  # rating confidents
         Dict[str, float]  # tag confidents
     ]:
@@ -76,7 +81,11 @@ class TaggerModel:
 
         clipped_tags = []
         # Select Rating Tags
-
+        if not rating_only:
+            for key in tags.keys():
+                if (tags[key] > threshold):
+                    clipped_tags.append(key.replace(
+                        "_", " ") if key not in kaomojis else key)
         return ratings, tags
 
     @classmethod

@@ -18,9 +18,20 @@ class NamespaceHelper:
                 raise NotImplementedError(
                     f"{tag_path.suffix} is not supported yet")
 
+    def _read_csv(self):
+        """read csv"""
+        self.tags = pd.read_csv(self.tag_path)
+        if "category" not in self.tags:
+            raise ValueError("category key not found")
+
+        self.tags["category"] = self.tags["category"].astype("str")
+        self.tags["category"] = self.tags["category"].replace("0", "general")
+        self.tags["category"] = self.tags["category"].replace("4", "character")
+        self.tags["category"] = self.tags["category"].replace("9", "rating")
+
     def parse(self, tags: str | list[str]):
         def _parse(tag: str):
-            self.tags
+            return self.tags.query(rf'name == "{tag}"')["category"].values[0]
 
         if isinstance(tags, list):
             tags = [_parse(s) for s in tags]
@@ -28,3 +39,18 @@ class NamespaceHelper:
             tags = _parse(tags)
 
         return tags
+
+    def print(self):
+        for key in self.tags["category"].unique():
+            print("="*10 + key + "="*10)
+            print(self.tags[self.tags["category"] == key])
+            print("="*30)
+
+
+if __name__ == "__main__":
+    path = r"C:\Users\cannedfish\Projects\image-renamer\models\wd-eva02-large-tagger-v3\selected_tags.csv"
+    helper = NamespaceHelper(Path(path))
+    helper.print()
+    print(helper.parse("general"))
+    print(helper.parse("hatsune_miku"))
+    print(helper.parse("1girl"))
