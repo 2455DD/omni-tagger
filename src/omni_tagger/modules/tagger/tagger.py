@@ -93,10 +93,7 @@ class TaggerModel:
             image: Image,
             enable_auto_namespace: bool = False,
             rating_only: bool = False,
-            threshold: float = 0.7) -> Tuple[
-        Dict[str, float],  # rating confidents
-        Dict[str, float]  # tag confidents
-    ]:
+            threshold: float = 0.7) -> Tuple[str, list[str]]:
         image = self.preprocess(image)
         tag_confidents = self.model(image)
         rating = "none"
@@ -137,7 +134,7 @@ class TaggerModel:
                   content: bytes,
                   enable_auto_namespace: bool = False,
                   rating_only: bool = False,
-                  threshold: float = 0.7):
+                  threshold: float = 0.35) -> tuple[str | None, list]:
         rating_sequence = {"general": 0, "questionable": 2,
                            "sensitive": 1, "explicit": 3}
         # 1. 将视频 bytes 写入临时文件，以便 OpenCV 读取

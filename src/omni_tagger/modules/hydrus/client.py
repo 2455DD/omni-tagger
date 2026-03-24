@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import OrderedDict
 from io import BytesIO
 
 import hydrus_api
@@ -18,19 +18,19 @@ class HydrusClient:
         self.tag_service = tag_service
         self.client = hydrus_api.Client(access_token, endpoint)
 
-    def pull_medias(self, hashes: list[str]) -> dict[str, list[bytes]]:
+    def pull_medias(self, hashes: list[str]) -> list[tuple[str, bytes]]:
         metadatas = self.client.get_file_metadata(hashes)
-        results = defaultdict(list)
+        results = list()
         for i, hash in enumerate(metadatas):
             metadata = metadatas[i]
             content: bytes = self.client.get_file(hash).content
             if metadata["mime"].startswith("video"):
-                results["video"].append(content)
+                results.append(("video", content))
             elif metadata["mime"].startswith("image"):
-                results["image"].append(content)
+                results.append(("image", content))
         return results
 
-    def push_tag(self, hash: str, media_tags: dict):
+    def push_tag(self, hash: str, media_tags: list[str]):
         self.client.add_tags(
             [hash],
             service_keys_to_tags={

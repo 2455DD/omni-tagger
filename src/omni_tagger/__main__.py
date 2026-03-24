@@ -1,3 +1,5 @@
+from itertools import chain
+
 from omni_tagger.utils.pretty_print import print_dict
 from omni_tagger.modules.tagger import TaggerModel
 from omni_tagger.modules.hydrus import HydrusClient
@@ -8,7 +10,7 @@ import pyperclip
 from loguru import logger
 import typer
 from rich import print
-from rich.prompt import Prompt
+from rich.progress import Progress, SpinnerColumn, TextColumn
 from questionary import select
 
 from omni_tagger.config.hydrus import get_config as get_hydrus_config
@@ -60,6 +62,13 @@ def hydrus_eval_tag(
     threshold: Annotated[float, typer.Option(
         "--threshold",
         help="threshold to accept tags")] = 0.35,
+    enable_auto_namespace: Annotated[bool, typer.Option(
+        "--enable-auto-namespace",
+        help="Let model decide auto namespace",)] = True,
+    rating_only: Annotated[bool, typer.Option(
+        "--rating-only",
+        help="Let model decide auto namespace",)] = False
+
 ):
     prepare()
     model_select = select("Choose a registered model",
@@ -68,11 +77,17 @@ def hydrus_eval_tag(
                           use_jk_keys=False,
                           use_search_filter=True,
                           ).ask()
-    config:HydrusConfig = get_hydrus_config()
-    client = HydrusClient(config.api_key, config.endpoint)
+    config: HydrusConfig = get_hydrus_config()
+    client = HydrusClient(config.api_key, config.endpoint, config.tag_service)
     tagger = TaggerModel(model_select)
-    contents_dict = client.pull_medias(hashes)
-    tagger.tag()
+    contents = client.pull_medias(hashes)
+    query_tags = tagger.batch_tag(
+        contents, enable_auto_namespace, rating_only, threshold)
+    with Progress(SpinnerColumn(), TextColumn("[progress.description]Pushing"), transient=True) as progress:
+        task = progress.add_task("Updating", total=len(hashes))
+        for hash, tags in zip(hashes, query_tags):
+            client.push_tag(hash, tags)
+            progress.update(task)
 
 
 @app.command()
