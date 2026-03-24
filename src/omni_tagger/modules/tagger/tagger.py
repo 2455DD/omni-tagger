@@ -15,13 +15,33 @@ from omni_tagger.modules.tagger.preprocessor import default_preprocess
 tag_escape_pattern = re.compile(r'([\\()])')
 use_cpu = True
 
+Image.MAX_IMAGE_PIXELS = None
+
 if use_cpu:
     tf_device_name = '/cpu:0'
 else:
     tf_device_name = '/gpu:0'
 
 KAOMOJIS = [  # 颜文字
-
+    "0_0",
+    "(o)_(o)",
+    "+_+",
+    "+_-",
+    "._.",
+    "<o>_<o>",
+    "<|>_<|>",
+    "=_=",
+    ">_<",
+    "3_3",
+    "6_9",
+    ">_o",
+    "@_@",
+    "^_^",
+    "o_o",
+    "u_u",
+    "x_x",
+    "|_|",
+    "||_||",
 ]
 
 
@@ -96,7 +116,17 @@ class TaggerModel:
                 if (tags[key] > threshold):
                     clipped_tags.append(key.replace(
                         "_", " ") if key not in KAOMOJIS else key)
-        return ratings, tags
+        if enable_auto_namespace:
+            _tags = clipped_tags
+            clipped_tags.clear()
+            for tag in _tags:
+                category = self.tag_helper.query(tag)
+                clipped_tags.append(category+":"+tag)
+
+        if self.has_rating:
+            clipped_tags.append("rating:"+rating)
+        logger.debug(ratings+"\nTags:"+clipped_tags)
+        return rating, clipped_tags
 
     @classmethod
     def BUILD_REGISTRY(cls):
