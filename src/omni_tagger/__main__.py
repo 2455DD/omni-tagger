@@ -34,7 +34,7 @@ def hydrus_eval_tag():
 
 
 @hydrus.command(name="batch_eval")
-def hydrus_batch_eval_tags():
+def hydrus_batch_eval_tags(hajimi: int):
     logger.error("Hello! I'm still being borned!")
     raise typer.Exit(0)
 
