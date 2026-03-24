@@ -9,7 +9,9 @@ dependencies = [
     "dotenv>=0.9.9",
     "hydrus-api==4.0.0",
     "loguru>=0.7.3",
-    "onnxruntime-gpu==1.19.0",
+    "nvidia-cuda-runtime-cu12 ==12.1.105", # or >=12.1.105,<12.9
+    "nvidia-cudnn-cu12==9.1.0.70",
+    "onnxruntime-gpu==1.20.1",
     "opencv-python>=4.13.0.92",
     "pandas>=3.0.1",
     "platformdirs>=4.9.4",
@@ -18,10 +20,13 @@ dependencies = [
     "pyyaml>=6.0.3",
     "questionary>=2.1.1",
     "typer>=0.24.1",
+    "torch==2.5.1",
 ]
 
 [tool.uv.sources]
 deepdanbooru = { git = "https://github.com/KichangKim/DeepDanbooru", rev = "master" }
+torch = [{ index = "pytorch-cu121" }]
+torchvision = [{ index = "pytorch-cu121" }]
 
 [build-system]
 requires = ["hatchling"]
@@ -32,3 +37,8 @@ hydrus = "omni_tagger:app" # 修正包名o
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omni_tagger"]
+
+[[tool.uv.index]]
+name = "pytorch-cu121"
+url = "https://download.pytorch.org/whl/cu121"
+explicit = true

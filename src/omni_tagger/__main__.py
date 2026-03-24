@@ -82,6 +82,12 @@ def get_hashes_from_clipboard(limit: int = -1) -> list[str] | str:
     """default factory for hydrus-related media eval"""
     hashes = pyperclip.paste()
     hashes = hashes.splitlines()
+    for hash in hashes:
+        try:
+            int(hash, 16)
+        except ValueError:
+            print(
+                "<bold red>Found Illegal sha256 during getting hash from clipboard,Exiting</bold red>")
 
     info = f"No Hashes given by argument, Read {len(hashes)} hashes from clipboard"
     if limit > 0 and len(hashes) > limit:
