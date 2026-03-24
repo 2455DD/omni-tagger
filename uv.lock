@@ -213,14 +213,14 @@ wheels = [
 
 [[package]]
 name = "hydrus-api"
-version = "5.1.1"
+version = "4.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d9/79/b888c8f7649b4890bbefc7933ec9c2a0d21624e5aca8a44d8fb587c3454c/hydrus_api-5.1.1.tar.gz", hash = "sha256:a00dc36dd5fe31166222708a5eeac174a954150e23794fa31ebf4dc4c1074262", size = 25911, upload-time = "2024-09-28T13:45:50.32Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ad/bf/38c226eec7777c398a5205cb3ccba65410fbcd5ab82d146db5588f3958be/hydrus-api-4.0.0.tar.gz", hash = "sha256:e1bcb64e564920a1251a06a87f5c39e798a4da150d6e0d7a61e9125b02021a68", size = 22713, upload-time = "2022-08-24T12:15:04.339Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f1/6e/34f4a2cf28ee5bec42a039000113afd10524d264fb5e44a84c83a481fe33/hydrus_api-5.1.1-py3-none-any.whl", hash = "sha256:2317d9cd5f1e0814127ba7b657426dac5214beeb3be6f9b9b95de3532eb47283", size = 37214, upload-time = "2024-09-28T13:45:48.36Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/f9/3fb9f3cb7084762943e6846576909ac113ac43fdffebb593d3d13ea34108/hydrus_api-4.0.0-py3-none-any.whl", hash = "sha256:c5c5cb185e4b0c5c960d18004495ef17755957b49408b1157d29201759aa8015", size = 34160, upload-time = "2022-08-24T12:15:06.82Z" },
 ]
 
 [[package]]
@@ -412,7 +412,7 @@ dependencies = [
 requires-dist = [
     { name = "deepdanbooru", git = "https://github.com/KichangKim/DeepDanbooru?rev=master" },
     { name = "dotenv", specifier = ">=0.9.9" },
-    { name = "hydrus-api", specifier = ">=5.1.1" },
+    { name = "hydrus-api", specifier = "==4.0.0" },
     { name = "loguru", specifier = ">=0.7.3" },
     { name = "onnxruntime-gpu", specifier = "==1.19.0" },
     { name = "opencv-python", specifier = ">=4.13.0.92" },

@@ -22,13 +22,13 @@ class HydrusClient:
 
     def pull_medias(self, hashes: list[str]) -> list[tuple[str, bytes]]:
         try:
-            metadatas = self.client.get_file_metadata(hashes)["metadata"]
+            metadatas = self.client.get_file_metadata(hashes)
         except hydrus_api.MissingParameter as e:
             logger.exception(e)
             raise
 
         results = list()
-        for i, hash in enumerate(metadatas):
+        for i, hash in enumerate(hashes):
             try:
                 metadata = metadatas[i]
             except KeyError:

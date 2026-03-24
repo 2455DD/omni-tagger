@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
     "deepdanbooru",
     "dotenv>=0.9.9",
-    "hydrus-api>=5.1.1",
+    "hydrus-api==4.0.0",
     "loguru>=0.7.3",
     "onnxruntime-gpu==1.19.0",
     "opencv-python>=4.13.0.92",
