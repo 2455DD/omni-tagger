@@ -1,15 +1,17 @@
 import os
-import pandas as pd
-import numpy as np
 import re
 import yaml
-
+from typing import Any, Callable, Tuple, Dict
 import typer
-from typing import Any, Tuple, Dict
+import pandas as pd
+import numpy as np
 from PIL import Image
 from pathlib import Path
 from loguru import logger
-from .onnx import OnnxModel
+
+from modules.tagger.onnx import OnnxModel
+from modules.tagger.namespace_helper import NamespaceHelper
+from modules.tagger.preprocessor import default_preprocess
 tag_escape_pattern = re.compile(r'([\\()])')
 use_cpu = True
 
@@ -18,12 +20,17 @@ if use_cpu:
 else:
     tf_device_name = '/gpu:0'
 
+KAOMOJIS = [  # 颜文字
+
+]
+
 
 class TaggerModel:
     REGISTRY: dict[str, dict[str, Any]] = {}
 
     def __init__(self,
-                 model_name: str):
+                 model_name: str,
+                 preprocess: Callable = default_preprocess,):
         if model_name not in self.REGISTRY:
             raise ValueError(f"Model {model_name} not found in registry.")
         self.model_name = model_name
@@ -36,7 +43,8 @@ class TaggerModel:
         if tag_path is None:
             raise ValueError(
                 f"Model {model_name} doesn't have a tag_path field in metainfo.yaml")
-
+        else:
+            tag_path = Path(tag_path)
         if self.checkpoint_path is None:
             raise ValueError(
                 f"Model {model_name} does not have a checkpoint_path field in metainfo.yaml.")
@@ -47,17 +55,14 @@ class TaggerModel:
 
         # Prepare tag candidates
         self.tag_helper = NamespaceHelper(tag_path)
-        self.tags = self.tag_helper.get_tags()
+        self.tags = self.tag_helper.tags
 
         if self.checkpoint_path.suffix == ".onnx":
-            self.model = OnnxModel(self.checkpoint_path)
+            self.model = OnnxModel(self.checkpoint_path, self.tags)
         else:
             raise NotImplementedError("Only support ONNX right now")
-        # TODO: Load the Preprocessor Chain
 
-        # TODO: Prepare tag candidates
-
-        self.tags = pd.read_csv(tag_path)
+        self.preprocess: Callable = preprocess
 
     def tag(self,
             image: Image,
@@ -90,7 +95,7 @@ class TaggerModel:
             for key in tags.keys():
                 if (tags[key] > threshold):
                     clipped_tags.append(key.replace(
-                        "_", " ") if key not in kaomojis else key)
+                        "_", " ") if key not in KAOMOJIS else key)
         return ratings, tags
 
     @classmethod

@@ -1,5 +1,5 @@
 from pathlib import Path
-
+import functools
 import pandas as pd
 
 
@@ -20,14 +20,17 @@ class NamespaceHelper:
 
     def _read_csv(self):
         """read csv"""
-        self.tags = pd.read_csv(self.tag_path)
-        if "category" not in self.tags:
+        self.tables = pd.read_csv(self.tag_path)
+        if "category" not in self.tables:
             raise ValueError("category key not found")
 
-        self.tags["category"] = self.tags["category"].astype("str")
-        self.tags["category"] = self.tags["category"].replace("0", "general")
-        self.tags["category"] = self.tags["category"].replace("4", "character")
-        self.tags["category"] = self.tags["category"].replace("9", "rating")
+        self.tables["category"] = self.tables["category"].astype("str")
+        self.tables["category"] = self.tables["category"].replace(
+            "0", "general")
+        self.tables["category"] = self.tables["category"].replace(
+            "4", "character")
+        self.tables["category"] = self.tables["category"].replace(
+            "9", "rating")
 
     def query(self, tags: str | list[str]):
         """ Get tag(s)' namespace in given selected_tags
@@ -36,7 +39,7 @@ class NamespaceHelper:
             tags (str | list[str]): tag(s) to be queried, can be a list or a single tag
         """
         def _parse(tag: str):
-            return self.tags.query(rf'name == "{tag}"')["category"].values[0]
+            return self.tables.query(rf'name == "{tag}"')["category"].values[0]
 
         if isinstance(tags, list):
             tags = [_parse(s) for s in tags]
@@ -45,14 +48,15 @@ class NamespaceHelper:
 
         return tags
 
-    def get_tags(self) -> list[str]:
+    @functools.cached_property
+    def tags(self) -> list[str]:
         """get all tags in given selected_tags"""
-        return self.tags["name"].values.tolist()
+        return self.tables["name"].values.tolist()
 
     def print(self):
-        for key in self.tags["category"].unique():
+        for key in self.tables["category"].unique():
             print("="*10 + key + "="*10)
-            print(self.tags[self.tags["category"] == key])
+            print(self.tables[self.tables["category"] == key])
             print("="*30)
 
 
