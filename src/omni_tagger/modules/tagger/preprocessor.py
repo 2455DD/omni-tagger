@@ -10,7 +10,7 @@ def default_preprocess(image: Image.Image, size: int) -> np.ndarray:
     Step 3: Resizing\n
     Step 4: Converstion\n
     """
-    return to_opencv(resize(make_square(alpha_to_white(image), size)))
+    return to_opencv(resize(make_square(alpha_to_white(image), size), size))
 
 
 def alpha_to_white(image: Image.Image) -> Image.Image:
@@ -66,3 +66,4 @@ def to_opencv(image: Image.Image) -> np.ndarray:
     image = image[:, :, ::-1]
     image = image.astype(np.float32)
     image = np.expand_dims(image, 0)
+    return image

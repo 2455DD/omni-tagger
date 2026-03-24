@@ -1,5 +1,6 @@
 from collections import Counter
 from enum import Enum
+from functools import partial
 from io import BytesIO
 import os
 import re
@@ -55,7 +56,7 @@ class TaggerModel:
 
     def __init__(self,
                  model_name: str,
-                 preprocess: Callable = default_preprocess,):
+                 preprocess: Callable | None = None):
         if model_name not in self.REGISTRY:
             raise ValueError(f"Model {model_name} not found in registry.")
         self.model_name = model_name
@@ -86,8 +87,11 @@ class TaggerModel:
             self.model = OnnxModel(self.checkpoint_path, self.tags)
         else:
             raise NotImplementedError("Only support ONNX right now")
-
-        self.preprocess: Callable = preprocess
+        if preprocess is None:
+            self.preprocess: Callable = partial(
+                default_preprocess, size=self.model.height)
+        else:
+            self.preprocess: Callable = preprocess
 
     def tag(self,
             image: Image.Image,

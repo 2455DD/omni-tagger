@@ -27,6 +27,11 @@ class OnnxModel:
         logger.debug(f"Input name: {input_name}, Output name: {label_name}")
         confidents = self.model.run([label_name], {input_name: image})[0]
 
-        tags = self.tags[:][['name']]
+        tags = self.tags
         tags['confidents'] = confidents[0]
         return tags
+
+    @property
+    def height(self) -> int:
+        _, height, _, _ = self.model.get_inputs()[0].shape
+        return height
