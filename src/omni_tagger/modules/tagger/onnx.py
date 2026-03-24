@@ -2,12 +2,13 @@ from pathlib import Path
 from PIL import Image
 from loguru import logger
 import onnxruntime as ort
+import pandas as pd
 
 
 class OnnxModel:
     """A provider class for handling ONNX model loading and inference."""
 
-    def __init__(self, model_path: Path, tags: list, use_gpu: bool = False):
+    def __init__(self, model_path: Path, tags: pd.DataFrame, use_gpu: bool = False):
         self.model_path = model_path
         self.providers = ["CPUExecutionProvider"]
         if use_gpu:
@@ -27,7 +28,7 @@ class OnnxModel:
         logger.debug(f"Input name: {input_name}, Output name: {label_name}")
         confidents = self.model.run([label_name], {input_name: image})[0]
 
-        tags = self.tags
+        tags = self.tags[:][['name']]
         tags['confidents'] = confidents[0]
         return tags
 

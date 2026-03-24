@@ -84,7 +84,8 @@ class TaggerModel:
         self.tags = self.tag_helper.tags
 
         if self.checkpoint_path.suffix == ".onnx":
-            self.model = OnnxModel(self.checkpoint_path, self.tags)
+            self.model = OnnxModel(self.checkpoint_path,
+                                   self.tag_helper.tables)
         else:
             raise NotImplementedError("Only support ONNX right now")
         if preprocess is None:
@@ -116,14 +117,15 @@ class TaggerModel:
             tags = dict(tag_confidents.values)  # all tags are regular tags
 
         clipped_tags = []
+        _tags = []
         # Select Rating Tags
         if not rating_only:
             for key in tags.keys():
                 if (tags[key] > threshold):
+                    _tags.append(key)
                     clipped_tags.append(key.replace(
                         "_", " ") if key not in KAOMOJIS else key)
         if enable_auto_namespace:
-            _tags = clipped_tags
             clipped_tags.clear()
             for tag in _tags:
                 category = self.tag_helper.query(tag)
@@ -131,7 +133,7 @@ class TaggerModel:
 
         if self.has_rating:
             clipped_tags.append("rating:"+rating)
-        logger.debug(ratings+"\nTags:"+clipped_tags)
+        logger.debug(rating+"\nTags:"+",".join(clipped_tags))
         return rating, clipped_tags
 
     def tag_video(self,
@@ -193,7 +195,7 @@ class TaggerModel:
         unique_tags = list(set(all_frame_tags))
 
         # --- 原有的输出逻辑 ---
-        logger.debug(final_rating+"\nTags:"+unique_tags)
+        logger.debug(final_rating+"\nTags:"+",".join(unique_tags))
 
         if self.has_rating:
             unique_tags.append("rating:" + final_rating)
