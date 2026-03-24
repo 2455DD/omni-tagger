@@ -16,6 +16,7 @@ class HydrusConfig(BaseModel):
     endpoint: str = Field(...,
                           description="HTTP Endpoint for Hydrus Web Service")
     api_key: str = Field(..., description="API key for Hydrus access service")
+    tag_service: str = Field(..., description="Hydrus's Tag Service")
 
 
 def interactive_config(existing: dict = None) -> dict:
@@ -28,7 +29,11 @@ def interactive_config(existing: dict = None) -> dict:
         "Hydrus Endpoint:",
         default=existing.get("endpoint", "")
     ).ask()
-    return {"api_key": api_key, "endpoint": endpoint}
+    tag_service_name = questionary.text(
+        "Hydrus Tag Service Name:",
+        default=existing.get("tag_service", "")
+    ).ask()
+    return {"api_key": api_key, "endpoint": endpoint, "tag_service": tag_service_name}
 
 
 def load_config_from_file(config_path: Path) -> HydrusConfig:
