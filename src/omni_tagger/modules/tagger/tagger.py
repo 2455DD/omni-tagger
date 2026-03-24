@@ -206,7 +206,7 @@ class TaggerModel:
             category, content = value
             match category:
                 case "image":
-                    image = Image.Image(BytesIO(content))
+                    image = Image.open(BytesIO(content))
                     results.append(
                         self.tag(image, enable_auto_namespace, rating_only, threshold))
                 case "video":
