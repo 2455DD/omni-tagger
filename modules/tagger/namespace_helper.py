@@ -29,7 +29,12 @@ class NamespaceHelper:
         self.tags["category"] = self.tags["category"].replace("4", "character")
         self.tags["category"] = self.tags["category"].replace("9", "rating")
 
-    def parse(self, tags: str | list[str]):
+    def query(self, tags: str | list[str]):
+        """ Get tag(s)' namespace by given selected_tags
+
+        Args:
+            tags (str | list[str]): tag(s) to be queried, can be a list or a single tag
+        """
         def _parse(tag: str):
             return self.tags.query(rf'name == "{tag}"')["category"].values[0]
 
@@ -51,6 +56,6 @@ if __name__ == "__main__":
     path = r"C:\Users\cannedfish\Projects\image-renamer\models\wd-eva02-large-tagger-v3\selected_tags.csv"
     helper = NamespaceHelper(Path(path))
     helper.print()
-    print(helper.parse("general"))
-    print(helper.parse("hatsune_miku"))
-    print(helper.parse("1girl"))
+    print(helper.query("general"))
+    print(helper.query("hatsune_miku"))
+    print(helper.query("1girl"))
