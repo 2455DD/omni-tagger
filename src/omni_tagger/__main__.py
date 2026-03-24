@@ -80,12 +80,15 @@ def hydrus_eval_tag(
 
 ):
     prepare()
-    model_select = select("Choose a registered model",
-                          choices=list(TaggerModel.REGISTRY.keys()),
-                          use_arrow_keys=True,
-                          use_jk_keys=False,
-                          use_search_filter=True,
-                          ).ask()
+    if TaggerModel.REGISTRY.len() > 1:
+        model_select = select("Choose a registered model",
+                              choices=list(TaggerModel.REGISTRY.keys()),
+                              use_arrow_keys=True,
+                              use_jk_keys=False,
+                              use_search_filter=True,
+                              ).ask()
+    else:
+        model_select, _ = next(iter(TaggerModel.REGISTRY.items()))
     config: HydrusConfig = get_hydrus_config()
     client = HydrusClient(config.api_key, config.endpoint, config.tag_service)
     tagger = TaggerModel(model_select)
@@ -95,7 +98,8 @@ def hydrus_eval_tag(
     with Progress(SpinnerColumn(), TextColumn("[progress.description]Pushing"), transient=True) as progress:
         task = progress.add_task("Updating", total=len(hashes))
         for hash, tags in zip(hashes, query_tags):
-            client.push_tag(hash, tags)
+            tags[1].append(f"meta:ai tagged")
+            client.push_tag(hash, tags[1])
             progress.update(task)
 
 
