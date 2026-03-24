@@ -44,6 +44,11 @@ class TaggerModel:
             self.checkpoint_path = Path(self.checkpoint_path)
             if not self.checkpoint_path.is_file():
                 raise FileNotFoundError(self.checkpoint_path)
+
+        # Prepare tag candidates
+        self.tag_helper = NamespaceHelper(tag_path)
+        self.tags = self.tag_helper.get_tags()
+
         if self.checkpoint_path.suffix == ".onnx":
             self.model = OnnxModel(self.checkpoint_path)
         else:
