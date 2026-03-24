@@ -45,7 +45,7 @@ class HydrusClient:
     def push_tag(self, hash: str, media_tags: list[str]):
         self.client.add_tags(
             [hash],
-            service_keys_to_tags={
+            service_names_to_tags={
                 self.tag_service: media_tags
             }
         )
