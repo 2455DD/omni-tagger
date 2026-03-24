@@ -157,7 +157,7 @@ class TaggerModel:
 
             all_frame_tags = []
             highest_rating: Optional[str] = None
-            for i in track(range(num_samples)):
+            for i in track(range(num_samples), description="Tagging Video Frames", transient=True):
                 cap.set(cv2.CAP_PROP_POS_FRAMES, i * interval)
                 ret, frame = cap.read()
                 if not ret:
