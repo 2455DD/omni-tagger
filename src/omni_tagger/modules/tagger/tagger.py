@@ -168,22 +168,17 @@ class TaggerModel:
                 image = Image.fromarray(frame_rgb)
 
                 # --- 以下进入你原来的逻辑 ---
-                ratings, tags = self.tag(
+                rating, tags = self.tag(
                     image, enable_auto_namespace, rating_only, threshold)
 
                 # 处理 Rating (记录每一帧的最高评级)
                 if self.has_rating:
-                    current_rating = max(ratings, key=ratings.get)
+                    current_rating = rating
                     if highest_rating is None or rating_sequence[current_rating] > rating_sequence[highest_rating]:
                         highest_rating = current_rating
 
                 # 处理 Tags
-                if not rating_only:
-                    for key, val in tags.items():
-                        if val > threshold:
-                            tag_name = key.replace(
-                                "_", " ") if key not in KAOMOJIS else key
-                            all_frame_tags.append(tag_name)
+                all_frame_tags.extend(tags)
 
             cap.release()
 
