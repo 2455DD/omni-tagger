@@ -80,7 +80,9 @@ def hydrus_eval_tag(
 
 ):
     prepare()
-    if TaggerModel.REGISTRY.len() > 1:
+    if (length := len(TaggerModel.REGISTRY)) == 0:
+        raise ValueError("No Model Registration Found")
+    elif length > 1:
         model_select = select("Choose a registered model",
                               choices=list(TaggerModel.REGISTRY.keys()),
                               use_arrow_keys=True,
