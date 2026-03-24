@@ -1,4 +1,5 @@
 from itertools import chain
+import sys
 
 from omni_tagger.utils.pretty_print import print_dict
 from omni_tagger.modules.tagger import TaggerModel
@@ -30,13 +31,51 @@ def prepare():
 
 def setup_logger(enable_file_logging: bool = True,
                  enable_debug: bool = False):
-    # logger.remove()  # Remove default logger
 
+    # 清除默认配置
+    logger.remove()
+
+    # 控制台日志（带颜色，DEBUG级别以上）
     if enable_debug:
-        logger.add(lambda msg: print(msg, end=''), level="DEBUG")
+        logger.add(
+            sys.stderr,                          # 输出到标准错误流（带颜色）
+            level="DEBUG",
+            format=(
+                "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | "
+                "<level>{level: <8}</level> | "
+                "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - "
+                "<level>{message}</level>"
+            ),
+            colorize=True,                       # 启用颜色
+            backtrace=True,                      # 显示异常堆栈
+            diagnose=True                        # 显示变量值（DEBUG时有用）
+        )
+    else:
+        # 非DEBUG模式，可以只输出INFO及以上，但通常还是需要控制台输出
+        logger.add(
+            sys.stderr,
+            level="INFO",
+            format=(
+                "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
+                "<level>{level: <8}</level> | "
+                "{message}"
+            ),
+            colorize=True
+        )
+
+    # 文件日志（无颜色，保留更多信息）
     if enable_file_logging:
-        logger.add("logs/image-renamer.log", rotation="1 week",
-                   retention="1 month", level="INFO")
+        logger.add(
+            "logs/image-renamer.log",
+            rotation="1 week",
+            retention="1 month",
+            level="INFO",
+            format=(
+                "{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <8} | "
+                "{name}:{function}:{line} - {message}"
+            ),
+            compression="gz"                     # 可选：日志压缩
+        )
 
 
 def get_hashes_from_clipboard(limit: int = -1) -> list[str] | str:
