@@ -9,9 +9,9 @@ from PIL import Image
 from pathlib import Path
 from loguru import logger
 
-from modules.tagger.onnx import OnnxModel
-from modules.tagger.namespace_helper import NamespaceHelper
-from modules.tagger.preprocessor import default_preprocess
+from omni_tagger.modules.tagger.onnx import OnnxModel
+from omni_tagger.modules.tagger.namespace_helper import NamespaceHelper
+from omni_tagger.modules.tagger.preprocessor import default_preprocess
 tag_escape_pattern = re.compile(r'([\\()])')
 use_cpu = True
 

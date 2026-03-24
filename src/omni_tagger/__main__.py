@@ -2,8 +2,8 @@ from loguru import logger
 import typer
 from rich import print
 
-from modules.tagger import TaggerModel
-from utils.pretty_print import print_dict
+from omni_tagger.modules.tagger import TaggerModel
+from omni_tagger.utils.pretty_print import print_dict
 app = typer.Typer(
     name="omni-tagger",
     help="A versatile media tagging tool that tags image, animation and video via custom models.")

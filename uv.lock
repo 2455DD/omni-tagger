@@ -366,7 +366,7 @@ wheels = [
 [[package]]
 name = "omni-tagger"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "deepdanbooru" },
     { name = "hydrus-api" },

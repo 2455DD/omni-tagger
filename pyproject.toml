@@ -22,4 +22,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project.scripts]
-hydrus = "omni_tagger:app"   # 修正包名
+hydrus = "omni_tagger:app" # 修正包名o
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omni_tagger"]
