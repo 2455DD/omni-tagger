@@ -5,6 +5,8 @@ import hydrus_api
 
 import cv2
 from PIL import Image
+from loguru import logger
+import typer
 
 
 class HydrusClient:
@@ -19,10 +21,20 @@ class HydrusClient:
         self.client = hydrus_api.Client(access_token, endpoint)
 
     def pull_medias(self, hashes: list[str]) -> list[tuple[str, bytes]]:
-        metadatas = self.client.get_file_metadata(hashes)
+        try:
+            metadatas = self.client.get_file_metadata(hashes)["metadata"]
+        except hydrus_api.MissingParameter as e:
+            logger.exception(e)
+            raise
+
         results = list()
         for i, hash in enumerate(metadatas):
-            metadata = metadatas[i]
+            try:
+                metadata = metadatas[i]
+            except KeyError:
+                logger.error(f"Hashes={hash}")
+                logger.error(metadatas.keys())
+                raise
             content: bytes = self.client.get_file(hash).content
             if metadata["mime"].startswith("video"):
                 results.append(("video", content))
