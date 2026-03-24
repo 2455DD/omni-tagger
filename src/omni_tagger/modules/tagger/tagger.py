@@ -90,7 +90,7 @@ class TaggerModel:
         self.preprocess: Callable = preprocess
 
     def tag(self,
-            image: Image,
+            image: Image.Image,
             enable_auto_namespace: bool = False,
             rating_only: bool = False,
             threshold: float = 0.7) -> Tuple[str, list[str]]:
@@ -206,7 +206,7 @@ class TaggerModel:
             category, content = value
             match category:
                 case "image":
-                    image = Image(BytesIO(content))
+                    image = Image.Image(BytesIO(content))
                     results.append(
                         self.tag(image, enable_auto_namespace, rating_only, threshold))
                 case "video":
