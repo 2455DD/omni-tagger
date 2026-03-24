@@ -6,7 +6,7 @@ import hydrus_api
 import cv2
 from PIL import Image
 from loguru import logger
-import typer
+from rich.progress import track
 
 
 class HydrusClient:
@@ -28,7 +28,7 @@ class HydrusClient:
             raise
 
         results = list()
-        for i, hash in enumerate(hashes):
+        for i, hash in track(enumerate(hashes), description="Downloading Medias", transient=True, total=len(hashes)):
             try:
                 metadata = metadatas[i]
             except KeyError:
