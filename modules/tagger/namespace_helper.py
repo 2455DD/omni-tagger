@@ -30,7 +30,7 @@ class NamespaceHelper:
         self.tags["category"] = self.tags["category"].replace("9", "rating")
 
     def query(self, tags: str | list[str]):
-        """ Get tag(s)' namespace by given selected_tags
+        """ Get tag(s)' namespace in given selected_tags
 
         Args:
             tags (str | list[str]): tag(s) to be queried, can be a list or a single tag
@@ -44,6 +44,10 @@ class NamespaceHelper:
             tags = _parse(tags)
 
         return tags
+
+    def get_tags(self) -> list[str]:
+        """get all tags in given selected_tags"""
+        return self.tags["name"].values.tolist()
 
     def print(self):
         for key in self.tags["category"].unique():
