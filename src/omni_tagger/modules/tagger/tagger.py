@@ -1,14 +1,19 @@
+from collections import Counter
+from enum import Enum
+from io import BytesIO
 import os
 import re
+import tempfile
+import cv2
 import yaml
-from typing import Any, Callable, Tuple, Dict
+from typing import Any, Callable, Optional, Tuple, Dict
 import typer
 import pandas as pd
 import numpy as np
 from PIL import Image
 from pathlib import Path
 from loguru import logger
-
+from rich.progress import track
 from omni_tagger.modules.tagger.onnx import OnnxModel
 from omni_tagger.modules.tagger.namespace_helper import NamespaceHelper
 from omni_tagger.modules.tagger.preprocessor import default_preprocess
@@ -127,6 +132,95 @@ class TaggerModel:
             clipped_tags.append("rating:"+rating)
         logger.debug(ratings+"\nTags:"+clipped_tags)
         return rating, clipped_tags
+
+    def tag_video(self,
+                  content: bytes,
+                  enable_auto_namespace: bool = False,
+                  rating_only: bool = False,
+                  threshold: float = 0.7):
+        rating_sequence = {"general": 0, "questionable": 2,
+                           "sensitive": 1, "explicit": 3}
+        # 1. 将视频 bytes 写入临时文件，以便 OpenCV 读取
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as temp_video:
+            temp_video.write(content)
+            temp_video.flush()
+
+            cap = cv2.VideoCapture(temp_video.name)
+            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+
+            # 设定采样策略：例如均匀采样 5-10 帧
+            num_samples = 8
+            interval = max(1, total_frames // num_samples)
+
+            all_frame_tags = []
+            highest_rating: Optional[str] = None
+            for i in track(range(num_samples)):
+                cap.set(cv2.CAP_PROP_POS_FRAMES, i * interval)
+                ret, frame = cap.read()
+                if not ret:
+                    break
+
+                # 2. 将 OpenCV 帧转为 PIL Image (即你原本代码需要的输入格式)
+                frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                image = Image.fromarray(frame_rgb)
+
+                # --- 以下进入你原来的逻辑 ---
+                ratings, tags = self.tag(
+                    image, enable_auto_namespace, rating_only, threshold)
+
+                # 处理 Rating (记录每一帧的最高评级)
+                if self.has_rating:
+                    current_rating = max(ratings, key=ratings.get)
+                    if highest_rating is None or rating_sequence[current_rating] > rating_sequence[highest_rating]:
+                        highest_rating = current_rating
+
+                # 处理 Tags
+                if not rating_only:
+                    for key, val in tags.items():
+                        if val > threshold:
+                            tag_name = key.replace(
+                                "_", " ") if key not in KAOMOJIS else key
+                            all_frame_tags.append(tag_name)
+
+            cap.release()
+
+        # 3. 汇总结果
+        # 最终 Rating 取出现频率最高的一个
+        final_rating = highest_rating or None
+
+        # 最终 Tags 去重（或者你可以根据出现频率过滤，比如至少在两帧中出现的标签）
+        unique_tags = list(set(all_frame_tags))
+
+        # --- 原有的输出逻辑 ---
+        logger.debug(final_rating+"\nTags:"+unique_tags)
+
+        if self.has_rating:
+            unique_tags.append("rating:" + final_rating)
+
+        return final_rating, unique_tags
+
+    def batch_tag(self,
+                  hashes: list[tuple[str, bytes]],
+                  enable_auto_namespace: bool = False,
+                  rating_only: bool = False,
+                  threshold: float = 0.7) -> list[tuple[str, list[str]]]:
+        results: list[tuple[str, list[str]]] = []
+        for value in track(hashes, description="Batch Tagging"):
+            category, content = value
+            match category:
+                case "image":
+                    image = Image(BytesIO(content))
+                    results.append(
+                        self.tag(image, enable_auto_namespace, rating_only, threshold))
+                case "video":
+                    results.append(
+                        self.tag_video(
+                            content,
+                            enable_auto_namespace,
+                            rating_only,
+                            threshold
+                        ))
+        return results
 
     @classmethod
     def BUILD_REGISTRY(cls):
