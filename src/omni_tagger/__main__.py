@@ -54,6 +54,15 @@ def get_hashes_from_clipboard(limit: int = -1) -> list[str] | str:
     return hashes
 
 
+@hydrus.command(name="print_model", help="Print Model Registry")
+def hydrus_print_model():
+    prepare()
+    for i, (k, v) in enumerate(TaggerModel.REGISTRY.items()):
+        print("="*30)
+        print_dict(v, title=f"第{i+1}个模型{k}注册表")
+        print("="*30)
+
+
 @hydrus.command(name="eval")
 def hydrus_eval_tag(
     hashes: Annotated[list[str], typer.Argument(
