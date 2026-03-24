@@ -254,5 +254,8 @@ class TaggerModel:
                 logger.error(
                     f"Unexpected error happened when loading model {model_name}'s metainfo.\nPlease CREATE A NEW ISSUE:\n {e}")
                 raise typer.Exit(1)
-
+            metadata["checkpoint_path"] = (
+                iter_path / metadata["checkpoint_path"]).as_posix()
+            metadata["tag_path"] = (
+                iter_path / metadata["tag_path"]).as_posix()
             cls.REGISTRY[model_name] = metadata
