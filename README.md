@@ -1,6 +1,6 @@
 # Omni Tagger
 
-Also Available in [[README_zh_cn|Chinese(中文)]]
+Also Available in <a href="./README_zh_cn.md">Chinese(中文)</a>
 
 
 A versatile media tagging CLI tool that tags images, animations, and videos using custom deep‑learning models (e.g., DeepDanbooru) and integrates seamlessly with Hydrus media server.
