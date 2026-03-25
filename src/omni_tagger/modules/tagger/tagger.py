@@ -1,0 +1,310 @@
+from collections import Counter
+from enum import Enum
+from functools import partial
+from io import BytesIO
+import os
+import re
+import tempfile
+import cv2
+import yaml
+from typing import Any, Callable, Optional, Tuple, Dict
+import typer
+import pandas as pd
+import numpy as np
+from PIL import Image, ImageFile
+from pathlib import Path
+from loguru import logger
+from rich.progress import track
+from omni_tagger.modules.tagger.onnx import OnnxModel
+from omni_tagger.modules.tagger.namespace_helper import NamespaceHelper
+from omni_tagger.modules.tagger.preprocessor import default_preprocess
+tag_escape_pattern = re.compile(r'([\\()])')
+use_cpu = True
+
+Image.MAX_IMAGE_PIXELS = None
+ImageFile.LOAD_TRUNCATED_IMAGES = True
+
+if use_cpu:
+    tf_device_name = '/cpu:0'
+else:
+    tf_device_name = '/gpu:0'
+
+KAOMOJIS = [  # 颜文字
+    "0_0",
+    "(o)_(o)",
+    "+_+",
+    "+_-",
+    "._.",
+    "<o>_<o>",
+    "<|>_<|>",
+    "=_=",
+    ">_<",
+    "3_3",
+    "6_9",
+    ">_o",
+    "@_@",
+    "^_^",
+    "o_o",
+    "u_u",
+    "x_x",
+    "|_|",
+    "||_||",
+]
+
+
+class TaggerModel:
+    REGISTRY: dict[str, dict[str, Any]] = {}
+
+    def __init__(self,
+                 model_name: str,
+                 preprocess: Callable | None = None):
+        if model_name not in self.REGISTRY:
+            raise ValueError(f"Model {model_name} not found in registry.")
+        self.model_name = model_name
+        self.model_info = self.REGISTRY[model_name]
+
+        self.has_rating: bool = self.model_info.get("is_rating", False)
+        self.num_rating: int = self.model_info.get("num_rating", 0)
+        self.checkpoint_path = self.model_info.get("checkpoint_path", None)
+        tag_path = self.model_info.get("tag_path", None)
+        if tag_path is None:
+            raise ValueError(
+                f"Model {model_name} doesn't have a tag_path field in metainfo.yaml")
+        else:
+            tag_path = Path(tag_path)
+        if self.checkpoint_path is None:
+            raise ValueError(
+                f"Model {model_name} does not have a checkpoint_path field in metainfo.yaml.")
+        else:
+            self.checkpoint_path = Path(self.checkpoint_path)
+            if not self.checkpoint_path.is_file():
+                raise FileNotFoundError(self.checkpoint_path)
+
+        # Prepare tag candidates
+        self.tag_helper = NamespaceHelper(tag_path)
+        self.tags = self.tag_helper.tags
+
+        if self.checkpoint_path.suffix == ".onnx":
+            self.model = OnnxModel(self.checkpoint_path,
+                                   self.tag_helper.tables)
+        else:
+            raise NotImplementedError("Only support ONNX right now")
+        if preprocess is None:
+            self.preprocess: Callable = partial(
+                default_preprocess, size=self.model.height)
+        else:
+            self.preprocess: Callable = preprocess
+
+    def tag(self,
+            image: Image.Image,
+            enable_auto_namespace: bool = False,
+            rating_only: bool = False,
+            threshold: float = 0.7) -> Tuple[str, list[str]]:
+        image = self.preprocess(image)
+        tag_confidents = self.model(image)
+        rating = "none"
+        if self.has_rating:
+            # first X items are for rating
+            ratings = dict(tag_confidents[:self.num_rating].values)
+
+            # rest are regular tags
+            tags = dict(tag_confidents[self.num_rating:].values)
+
+            ratings["none"] = 0.0
+            for key in ratings.keys():
+                if ratings[key] > ratings[rating]:
+                    rating = key
+        else:
+            tags = dict(tag_confidents.values)  # all tags are regular tags
+
+        clipped_tags = []
+        _tags = []
+        # Select Rating Tags
+        if not rating_only:
+            for key in tags.keys():
+                if (tags[key] > threshold):
+                    _tags.append(key)
+                    clipped_tags.append(key.replace(
+                        "_", " ") if key not in KAOMOJIS else key)
+        if enable_auto_namespace:
+            clipped_tags.clear()
+            for tag in _tags:
+                try:
+                    category = self.tag_helper.query(tag)
+                except KeyError:
+                    logger.error(f"{tag} is not found in selected_tag")
+                    clipped_tags.append(tag)
+                    continue
+                if category != "general":
+                    clipped_tags.append(category+":"+tag)
+                else:
+                    clipped_tags.append(tag)
+
+        if self.has_rating:
+            clipped_tags.append("rating:"+rating)
+        logger.debug(rating+"\nTags:"+",".join(clipped_tags))
+        return rating, clipped_tags
+
+    def tag_video(self,
+                  content: bytes,
+                  enable_auto_namespace: bool = False,
+                  rating_only: bool = False,
+                  threshold: float = 0.35) -> tuple[str | None, list]:
+        rating_sequence = {"general": 0, "questionable": 2,
+                           "sensitive": 1, "explicit": 3}
+        # 1. 将视频 bytes 写入临时文件，以便 OpenCV 读取
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as temp_video:
+            temp_video.write(content)
+            temp_video.flush()
+
+            cap = cv2.VideoCapture(temp_video.name)
+            # if hasattr(cv2, "CAP_PROP_HW_ACCELERATION"):    # Disable Hardware Acceleration
+            #     cap.set(cv2.CAP_PROP_HW_ACCELERATION,
+            #             cv2.VIDEO_ACCELERATION_NONE)
+            #     cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000)
+            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+
+            # 设定采样策略：例如均匀采样 5-10 帧
+            num_samples = min(8, max(3, total_frames//30))
+            interval = max(1, total_frames // num_samples)
+
+            all_frame_tags = []
+            highest_rating: Optional[str] = None
+            for i in track(range(num_samples), description="Tagging Video Frames", transient=True):
+                cap.set(cv2.CAP_PROP_POS_FRAMES, i * interval)
+                ret, frame = cap.read()
+                if not ret:
+                    break
+
+                # 2. 将 OpenCV 帧转为 PIL Image (即你原本代码需要的输入格式)
+                frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                image = Image.fromarray(frame_rgb)
+
+                # --- 以下进入你原来的逻辑 ---
+                rating, tags = self.tag(
+                    image, enable_auto_namespace, rating_only, threshold)
+
+                # 处理 Rating (记录每一帧的最高评级)
+                if self.has_rating:
+                    current_rating = rating
+                    if highest_rating is None or rating_sequence[current_rating] > rating_sequence[highest_rating]:
+                        highest_rating = current_rating
+
+                # 处理 Tags
+                all_frame_tags.extend(tags)
+
+            cap.release()
+
+        # 3. 汇总结果
+        # 最终 Rating 取出现频率最高的一个
+        final_rating = highest_rating or None
+
+        # 最终 Tags 去重（或者你可以根据出现频率过滤，比如至少在两帧中出现的标签）
+        unique_tags = list(set(all_frame_tags))
+
+        if final_rating is None:
+            final_rating = "unknown"
+            logger.info(f"No rating found?\n{','.join(unique_tags)}")
+        # --- 原有的输出逻辑 ---
+        logger.debug(final_rating+"\nTags:"+",".join(unique_tags))
+
+        if self.has_rating:
+            unique_tags.append("rating:" + final_rating)
+
+        return final_rating, unique_tags
+
+    def batch_tag(self,
+                  hashes: list[tuple[str, str, bytes]],
+                  enable_auto_namespace: bool = False,
+                  rating_only: bool = False,
+                  threshold: float = 0.7) -> list[tuple[str, list[str]]]:
+        results: list[tuple[str, list[str]]] = []
+        for value in track(hashes, description="Batch Tagging", transient=True):
+            category, _, content = value
+            match category:
+                case "image":
+                    try:
+                        image = Image.open(BytesIO(content))
+                    except OSError as e:
+                        logger.error(
+                            f"Failed to open image: {e}, skipping...")
+                        results.append(("error", []))  # 或根据业务处理
+                        continue
+                    results.append(
+                        self.tag(image, enable_auto_namespace, rating_only, threshold))
+                case "video":
+                    results.append(
+                        self.tag_video(
+                            content,
+                            enable_auto_namespace,
+                            rating_only,
+                            threshold
+                        ))
+        return results
+
+    def tag_media(self,
+                  category: str,
+                  content: bytes,
+                  enable_auto_namespace: bool = False,
+                  rating_only: bool = False,
+                  threshold: float = 0.7) -> list[tuple[str, list[str]]]:
+        results: list[tuple[str, list[str]]] = []
+        match category:
+            case "image":
+                try:
+                    image = Image.open(BytesIO(content))
+                except OSError as e:
+                    logger.warning(f"Failed to open image: {e}, skipping...")
+                    return [("error", [])]
+                results.append(
+                    self.tag(image, enable_auto_namespace, rating_only, threshold))
+            case "video":
+                results.append(
+                    self.tag_video(
+                        content,
+                        enable_auto_namespace,
+                        rating_only,
+                        threshold
+                    ))
+        return results
+
+    @classmethod
+    def BUILD_REGISTRY(cls):
+        """Build the model registry by scanning the `models` directory."""
+
+        # root_path = typer.get_app_dir("omni-tagger")
+        root_path = Path(__file__).parent.parent.parent
+        model_root_path = Path()/"models"
+        for iter_path in model_root_path.iterdir():
+            if not iter_path.is_dir():
+                continue
+            model_name = iter_path.name
+            if not (iter_path/"metainfo.yaml").is_file():
+                logger.error(
+                    f"Path models/{model_name} does not have metainfo.yaml, skipping.")
+                continue
+            try:
+                with open(iter_path/"metainfo.yaml", "r") as f:
+                    metadata = yaml.safe_load(f)
+
+            except yaml.YAMLError as e:
+                # 捕获所有 YAML 语法错误
+                meta_info_path = iter_path/"metainfo.yaml"
+                logger.error(
+                    f"Bad YAML Syntax in {meta_info_path}. Please check about indent and illegal character:\n {e}")
+                continue
+
+            except UnicodeDecodeError:
+                meta_info_path = iter_path/"metainfo.yaml"
+                logger.error(
+                    f"File Encoding Error in {meta_info_path}. Please save your YAML using UTF-8 encoding.")
+                continue
+            except Exception as e:
+                logger.error(
+                    f"Unexpected error happened when loading model {model_name}'s metainfo.\nPlease CREATE A NEW ISSUE:\n {e}")
+                raise typer.Exit(1)
+            metadata["checkpoint_path"] = (
+                iter_path / metadata["checkpoint_path"]).as_posix()
+            metadata["tag_path"] = (
+                iter_path / metadata["tag_path"]).as_posix()
+            cls.REGISTRY[model_name] = metadata
