@@ -223,6 +223,28 @@ class TaggerModel:
                         ))
         return results
 
+    def tag_media(self,
+                  hash: tuple[str, bytes],
+                  enable_auto_namespace: bool = False,
+                  rating_only: bool = False,
+                  threshold: float = 0.7) -> list[tuple[str, list[str]]]:
+        results: list[tuple[str, list[str]]] = []
+        category, content = hash
+        match category:
+            case "image":
+                image = Image.open(BytesIO(content))
+                results.append(
+                    self.tag(image, enable_auto_namespace, rating_only, threshold))
+            case "video":
+                results.append(
+                    self.tag_video(
+                        content,
+                        enable_auto_namespace,
+                        rating_only,
+                        threshold
+                    ))
+        return results
+
     @classmethod
     def BUILD_REGISTRY(cls):
         """Build the model registry by scanning the `models` directory."""

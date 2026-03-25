@@ -11,7 +11,7 @@ import pyperclip
 from loguru import logger
 import typer
 from rich import print
-from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.progress import Progress, SpinnerColumn, TextColumn, track
 from questionary import select
 
 from omni_tagger.config.hydrus import get_config as get_hydrus_config
@@ -139,15 +139,24 @@ def hydrus_eval_tag(
     config: HydrusConfig = get_hydrus_config()
     client = HydrusClient(config.api_key, config.endpoint, config.tag_service)
     tagger = TaggerModel(model_select)
-    contents = client.pull_medias(hashes)
-    query_tags = tagger.batch_tag(
-        contents, enable_auto_namespace, rating_only, threshold)
-    with Progress(SpinnerColumn(), TextColumn("[progress.description]Pushing"), transient=True) as progress:
-        task = progress.add_task("Updating", total=len(hashes))
-        for hash, tags in zip(hashes, query_tags):
-            tags[1].append(f"meta:ai tagged")
-            client.push_tag(hash, tags[1])
-            progress.update(task)
+    for hash in track(hashes, description="Tagging"):
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]Working on {task.description}"),
+            transient=True
+        ) as progress:
+            task = progress.add_task("Downloading", total=1)
+            content = client.pull_medias([hash])
+            progress.update(task, completed=True, visible=False)
+
+            task = progress.add_task("Tagging", total=1)
+            query_tags = tagger.tag_media(
+                content[0], enable_auto_namespace, rating_only, threshold)
+            progress.update(task, completed=True, visible=False)
+            task = progress.add_task("Pushing", total=1)
+            query_tags[0][1].append("meta:ai tagged")
+            progress.update(task, completed=True)
+            client.push_tag(hash, query_tags[0][1])
 
 
 @app.command()
