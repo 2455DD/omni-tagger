@@ -129,7 +129,10 @@ class TaggerModel:
             clipped_tags.clear()
             for tag in _tags:
                 category = self.tag_helper.query(tag)
-                clipped_tags.append(category+":"+tag)
+                if category != "general":
+                    clipped_tags.append(category+":"+tag)
+                else:
+                    clipped_tags.append(tag)
 
         if self.has_rating:
             clipped_tags.append("rating:"+rating)
