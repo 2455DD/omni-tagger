@@ -11,7 +11,7 @@ from typing import Any, Callable, Optional, Tuple, Dict
 import typer
 import pandas as pd
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFile
 from pathlib import Path
 from loguru import logger
 from rich.progress import track
@@ -22,6 +22,7 @@ tag_escape_pattern = re.compile(r'([\\()])')
 use_cpu = True
 
 Image.MAX_IMAGE_PIXELS = None
+ImageFile.LOAD_TRUNCATED_IMAGES = True
 
 if use_cpu:
     tf_device_name = '/cpu:0'
@@ -128,7 +129,12 @@ class TaggerModel:
         if enable_auto_namespace:
             clipped_tags.clear()
             for tag in _tags:
-                category = self.tag_helper.query(tag)
+                try:
+                    category = self.tag_helper.query(tag)
+                except KeyError:
+                    logger.error(f"{tag} is not found in selected_tag")
+                    clipped_tags.append(tag)
+                    continue
                 if category != "general":
                     clipped_tags.append(category+":"+tag)
                 else:
@@ -152,10 +158,14 @@ class TaggerModel:
             temp_video.flush()
 
             cap = cv2.VideoCapture(temp_video.name)
+            # if hasattr(cv2, "CAP_PROP_HW_ACCELERATION"):    # Disable Hardware Acceleration
+            #     cap.set(cv2.CAP_PROP_HW_ACCELERATION,
+            #             cv2.VIDEO_ACCELERATION_NONE)
+            #     cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000)
             total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
             # 设定采样策略：例如均匀采样 5-10 帧
-            num_samples = 8
+            num_samples = min(8, max(3, total_frames//30))
             interval = max(1, total_frames // num_samples)
 
             all_frame_tags = []
@@ -192,6 +202,9 @@ class TaggerModel:
         # 最终 Tags 去重（或者你可以根据出现频率过滤，比如至少在两帧中出现的标签）
         unique_tags = list(set(all_frame_tags))
 
+        if final_rating is None:
+            final_rating = "unknown"
+            logger.info(f"No rating found?\n{','.join(unique_tags)}")
         # --- 原有的输出逻辑 ---
         logger.debug(final_rating+"\nTags:"+",".join(unique_tags))
 
@@ -201,16 +214,22 @@ class TaggerModel:
         return final_rating, unique_tags
 
     def batch_tag(self,
-                  hashes: list[tuple[str, bytes]],
+                  hashes: list[tuple[str, str, bytes]],
                   enable_auto_namespace: bool = False,
                   rating_only: bool = False,
                   threshold: float = 0.7) -> list[tuple[str, list[str]]]:
         results: list[tuple[str, list[str]]] = []
-        for value in track(hashes, description="Batch Tagging"):
-            category, content = value
+        for value in track(hashes, description="Batch Tagging", transient=True):
+            category, _, content = value
             match category:
                 case "image":
-                    image = Image.open(BytesIO(content))
+                    try:
+                        image = Image.open(BytesIO(content))
+                    except OSError as e:
+                        logger.error(
+                            f"Failed to open image: {e}, skipping...")
+                        results.append(("error", []))  # 或根据业务处理
+                        continue
                     results.append(
                         self.tag(image, enable_auto_namespace, rating_only, threshold))
                 case "video":
@@ -224,15 +243,19 @@ class TaggerModel:
         return results
 
     def tag_media(self,
-                  hash: tuple[str, bytes],
+                  category: str,
+                  content: bytes,
                   enable_auto_namespace: bool = False,
                   rating_only: bool = False,
                   threshold: float = 0.7) -> list[tuple[str, list[str]]]:
         results: list[tuple[str, list[str]]] = []
-        category, content = hash
         match category:
             case "image":
-                image = Image.open(BytesIO(content))
+                try:
+                    image = Image.open(BytesIO(content))
+                except OSError as e:
+                    logger.warning(f"Failed to open image: {e}, skipping...")
+                    return [("error", [])]
                 results.append(
                     self.tag(image, enable_auto_namespace, rating_only, threshold))
             case "video":

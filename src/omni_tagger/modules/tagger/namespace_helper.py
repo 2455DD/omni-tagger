@@ -39,7 +39,10 @@ class NamespaceHelper:
             tags (str | list[str]): tag(s) to be queried, can be a list or a single tag
         """
         def _parse(tag: str):
-            return self.tables.query(rf'name == "{tag}"')["category"].values[0]
+            results = self.tables.query(rf'name == "{tag}"')["category"].values
+            if len(results) == 0:
+                raise KeyError
+            return results[0]
 
         if isinstance(tags, list):
             tags = [_parse(s) for s in tags]

@@ -86,8 +86,9 @@ def get_hashes_from_clipboard(limit: int = -1) -> list[str] | str:
         try:
             int(hash, 16)
         except ValueError:
-            print(
-                "<bold red>Found Illegal sha256 during getting hash from clipboard,Exiting</bold red>")
+            logger.exception(
+                "Found Illegal sha256 during getting hash from clipboard,Exiting")
+            raise typer.Exit(-1)
 
     info = f"No Hashes given by argument, Read {len(hashes)} hashes from clipboard"
     if limit > 0 and len(hashes) > limit:
@@ -139,24 +140,46 @@ def hydrus_eval_tag(
     config: HydrusConfig = get_hydrus_config()
     client = HydrusClient(config.api_key, config.endpoint, config.tag_service)
     tagger = TaggerModel(model_select)
-    for hash in track(hashes, description="Tagging"):
-        with Progress(
-            SpinnerColumn(),
-            TextColumn("[progress.description]Working on {task.description}"),
-            transient=True
-        ) as progress:
-            task = progress.add_task("Downloading", total=1)
-            content = client.pull_medias([hash])
-            progress.update(task, completed=True, visible=False)
 
-            task = progress.add_task("Tagging", total=1)
-            query_tags = tagger.tag_media(
-                content[0], enable_auto_namespace, rating_only, threshold)
-            progress.update(task, completed=True, visible=False)
-            task = progress.add_task("Pushing", total=1)
-            query_tags[0][1].append("meta:ai tagged")
-            progress.update(task, completed=True)
-            client.push_tag(hash, query_tags[0][1])
+    contents = client.pull_medias(hashes)
+    video_contents = [content for content in contents if content[0] == "video"]
+    other_contents = [content for content in contents if content[0] != "video"]
+    if len(video_contents) != 0:
+        for content in track(video_contents, description="Tagging Video"):
+            with Progress(
+                SpinnerColumn(),
+                TextColumn(
+                    "[progress.description]Working on {task.description}"),
+                transient=True
+            ) as progress:
+                category, hash, content = content
+                task = progress.add_task("Tagging", total=1)
+                query_tags = tagger.tag_media(
+                    category, content, enable_auto_namespace, rating_only, threshold)
+                if query_tags[0] == "error":
+                    logger.error(f"Error for {hash}")
+                    continue
+                progress.update(task, completed=True, visible=False)
+                task = progress.add_task("Pushing", total=1)
+                query_tags[0][1].append("meta:ai tagged")
+                progress.update(task, completed=True)
+                client.push_tag(hash, query_tags[0][1])
+    with Progress(
+        SpinnerColumn(),
+        TextColumn(
+            "[progress.description]{task.description} Non-video content"),
+        transient=True
+    ) as progress:
+        task = progress.add_task("Tagging", total=1)
+        query_tags = tagger.batch_tag(
+            other_contents, enable_auto_namespace, rating_only, threshold)
+        progress.update(task, completed=True, visible=False)
+        task = progress.add_task("Pushing", total=len(hashes))
+        for content, tags in track(zip(other_contents, query_tags), description="Pushing"):
+            category, hash, content = content
+            tags[1].append(f"meta:ai tagged")
+            client.push_tag(hash, tags[1])
+            progress.update(task)
 
 
 @app.command()

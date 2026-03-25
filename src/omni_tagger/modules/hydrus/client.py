@@ -20,7 +20,7 @@ class HydrusClient:
         self.tag_service = tag_service
         self.client = hydrus_api.Client(access_token, endpoint)
 
-    def pull_medias(self, hashes: list[str]) -> list[tuple[str, bytes]]:
+    def pull_medias(self, hashes: list[str]) -> list[tuple[str, str, bytes]]:
         try:
             metadatas = self.client.get_file_metadata(hashes)
         except hydrus_api.MissingParameter as e:
@@ -32,14 +32,12 @@ class HydrusClient:
             try:
                 metadata = metadatas[i]
             except KeyError:
-                logger.error(f"Hashes={hash}")
-                logger.error(metadatas.keys())
                 raise
             content: bytes = self.client.get_file(hash).content
             if metadata["mime"].startswith("video"):
-                results.append(("video", content))
+                results.append(("video", hash, content))
             elif metadata["mime"].startswith("image"):
-                results.append(("image", content))
+                results.append(("image", hash, content))
         return results
 
     def push_tag(self, hash: str, media_tags: list[str]):
