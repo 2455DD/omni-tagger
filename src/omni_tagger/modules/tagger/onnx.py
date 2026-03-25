@@ -5,6 +5,12 @@ from PIL import Image
 from loguru import logger
 import pandas as pd
 
+import warnings
+
+# 过滤掉 PIL 的 EXIF 相关警告
+warnings.filterwarnings("ignore", category=UserWarning,
+                        module="PIL.TiffImagePlugin")
+
 
 class OnnxModel:
     """A provider class for handling ONNX model loading and inference."""
@@ -26,7 +32,6 @@ class OnnxModel:
                 for path in [cuda_bin, cudnn_bin]:
                     if os.path.exists(path):
                         os.add_dll_directory(path)
-                        print(f"已添加 DLL 目录: {path}")
             else:
                 # 对于更老的 Python，可以尝试修改 PATH
                 os.environ['PATH'] = cuda_bin + ';' + \
