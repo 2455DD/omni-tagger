@@ -95,8 +95,11 @@ def get_hashes_from_clipboard(limit: int = -1) -> list[str] | str:
         hashes = hashes[:limit]
         info = f"No Hashes given by argument, Read First {len(hashes)} hashes from clipboard, skipping others"
     logger.info(info)
-    print("**Media Hashes from clipboard:**\n[medium_orchid]\t" +
-          "\n\t".join(hashes)+"[/medium_orchid]")
+
+    max_num = min(8, len(hashes))
+    print("Media Hashes from clipboard:\n[medium_orchid]\t" +
+          f"First {max_num} hashes\n\t" +
+          "\n\t".join(hashes[:max_num])+"[/medium_orchid]")
     return hashes
 
 
@@ -167,7 +170,7 @@ def hydrus_eval_tag(
     with Progress(
         SpinnerColumn(),
         TextColumn(
-            "[progress.description]{task.description} Non-video content"),
+            "[progress.description]{task.description} [sky_blue2]Non-video content[sky_blue3]"),
         transient=True
     ) as progress:
         task = progress.add_task("Tagging", total=1)
