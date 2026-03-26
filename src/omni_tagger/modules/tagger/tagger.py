@@ -118,7 +118,7 @@ class TaggerModel:
             tags = dict(tag_confidents.values)  # all tags are regular tags
 
         clipped_tags = []
-        _tags = []
+        _tags:list[str] = []
         # Select Rating Tags
         if not rating_only:
             for key in tags.keys():
@@ -135,6 +135,8 @@ class TaggerModel:
                     logger.error(f"{tag} is not found in selected_tag")
                     clipped_tags.append(tag)
                     continue
+                if tag not in KAOMOJIS:
+                    tag = tag.replace("_"," ")
                 if category != "general":
                     clipped_tags.append(category+":"+tag)
                 else:
