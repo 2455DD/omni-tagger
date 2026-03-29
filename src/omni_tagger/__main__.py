@@ -89,6 +89,9 @@ def get_hashes_from_clipboard(limit: int = -1) -> list[str] | str:
             logger.exception(
                 "Found Illegal sha256 during getting hash from clipboard,Exiting")
             raise typer.Exit(-1)
+    if len(hashes) == 0:
+        logger.exception("No hash is given nor found in clipboard,Exiting")
+        raise typer.Exit(0)
 
     info = f"No Hashes given by argument, Read {len(hashes)} hashes from clipboard"
     if limit > 0 and len(hashes) > limit:

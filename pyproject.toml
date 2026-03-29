@@ -1,7 +1,8 @@
 [project]
-name = "omni-tagger"
+name = "omni-anime-tagger"
 version = "1.0.0"
-description = "Add your description here"
+description = "A simple tagger to tag your medias by user-defined open-source AI model, especially working for Hydrus Network."
+license = "GPL-2.0-or-later"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
