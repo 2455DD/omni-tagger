@@ -1,4 +1,5 @@
 from itertools import chain
+from pathlib import Path
 import sys
 
 from omni_tagger.utils.pretty_print import print_dict
@@ -26,7 +27,9 @@ app.add_typer(hydrus, name="hydrus")
 
 def prepare():
     setup_logger(enable_file_logging=True, enable_debug=False)
-    TaggerModel.BUILD_REGISTRY()
+    root_path = Path(__file__).parent.parent.parent
+    print(f"[bold green]Detected Root Path:\t{root_path}[/bold green]")
+    TaggerModel.BUILD_REGISTRY(root_path)
 
 
 def setup_logger(enable_file_logging: bool = True,

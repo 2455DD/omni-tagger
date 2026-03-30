@@ -118,7 +118,7 @@ class TaggerModel:
             tags = dict(tag_confidents.values)  # all tags are regular tags
 
         clipped_tags = []
-        _tags:list[str] = []
+        _tags: list[str] = []
         # Select Rating Tags
         if not rating_only:
             for key in tags.keys():
@@ -136,7 +136,7 @@ class TaggerModel:
                     clipped_tags.append(tag)
                     continue
                 if tag not in KAOMOJIS:
-                    tag = tag.replace("_"," ")
+                    tag = tag.replace("_", " ")
                 if category != "general":
                     clipped_tags.append(category+":"+tag)
                 else:
@@ -271,12 +271,9 @@ class TaggerModel:
         return results
 
     @classmethod
-    def BUILD_REGISTRY(cls):
+    def BUILD_REGISTRY(cls, root_path: Path = Path(__file__).parent.parent.parent):
         """Build the model registry by scanning the `models` directory."""
-
-        # root_path = typer.get_app_dir("omni-tagger")
-        root_path = Path(__file__).parent.parent.parent
-        model_root_path = Path()/"models"
+        model_root_path = root_path/"models"
         for iter_path in model_root_path.iterdir():
             if not iter_path.is_dir():
                 continue
