@@ -22,6 +22,7 @@ dependencies = [
     "questionary>=2.1.1",
     "typer>=0.24.1",
     "torch==2.5.1",
+    "dghs-imgutils[gpu]>=0.4.6",
 ]
 
 [tool.uv.sources]
