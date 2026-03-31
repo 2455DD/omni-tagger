@@ -23,6 +23,7 @@ dependencies = [
     "typer>=0.24.1",
     "torch==2.5.1",
     "dghs-imgutils[gpu]>=0.4.6",
+    "pydantic-settings>=2.13.1",
 ]
 
 [tool.uv.sources]
