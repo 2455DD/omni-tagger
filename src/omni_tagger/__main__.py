@@ -15,14 +15,15 @@ from rich import print
 from rich.progress import Progress, SpinnerColumn, TextColumn, track
 from questionary import select
 
-from omni_tagger.config.config import get_config as get_hydrus_config
-from omni_tagger.config.config import HydrusConfig
+from omni_tagger.config import HydrusConfig, cli_app, AppSetting
 
 app = typer.Typer(
     name="omni-tagger",
     help="A versatile media tagging tool that tags image, animation and video via custom models.")
 hydrus = typer.Typer()
+
 app.add_typer(hydrus, name="hydrus")
+app.add_typer(cli_app, name="config")
 
 
 @hydrus.callback()
@@ -154,8 +155,9 @@ def hydrus_eval_tag(
                               ).ask()
     else:
         model_select, _ = next(iter(TaggerModel.REGISTRY.items()))
-    config: HydrusConfig = get_hydrus_config()
-    client = HydrusClient(config.api_key, config.endpoint, config.tag_service)
+    config: AppSetting = AppSetting()
+    client = HydrusClient(config.hydrus.api_key,
+                          config.hydrus.endpoint, config.hydrus.tag_service)
     tagger = TaggerModel(model_select)
 
     contents = client.pull_medias(hashes)
