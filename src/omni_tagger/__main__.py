@@ -15,8 +15,8 @@ from rich import print
 from rich.progress import Progress, SpinnerColumn, TextColumn, track
 from questionary import select
 
-from omni_tagger.config.hydrus import get_config as get_hydrus_config
-from omni_tagger.config.hydrus import HydrusConfig
+from omni_tagger.config.config import get_config as get_hydrus_config
+from omni_tagger.config.config import HydrusConfig
 
 app = typer.Typer(
     name="omni-tagger",
