@@ -1,7 +1,7 @@
 import platformdirs
 from pathlib import Path
 from pydantic import BaseModel, Field, ValidationError
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict, YamlConfigSettingsSource
 import yaml
 
 
@@ -41,3 +41,20 @@ class AppSetting(BaseSettings):
         with open(config_path, "w") as f:
             yaml.dump(self.model_dump(), f,
                       default_flow_style=False, allow_unicode=True)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls,
+        init_settings,
+        env_settings,
+        dotenv_settings,
+        file_secret_settings,
+    ):
+        return (
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            file_secret_settings,
+            YamlConfigSettingsSource(settings_cls),
+        )
