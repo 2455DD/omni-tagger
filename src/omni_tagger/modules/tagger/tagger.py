@@ -118,7 +118,7 @@ class TaggerModel:
             tags = dict(tag_confidents.values)  # all tags are regular tags
 
         clipped_tags = []
-        _tags = []
+        _tags: list[str] = []
         # Select Rating Tags
         if not rating_only:
             for key in tags.keys():
@@ -135,14 +135,18 @@ class TaggerModel:
                     logger.error(f"{tag} is not found in selected_tag")
                     clipped_tags.append(tag)
                     continue
-                if category != "general":
+                if tag not in KAOMOJIS:
+                    tag = tag.replace("_", " ")
+                if category == "rating":
+                    continue
+                elif category != "general":
                     clipped_tags.append(category+":"+tag)
                 else:
                     clipped_tags.append(tag)
 
         if self.has_rating:
             clipped_tags.append("rating:"+rating)
-        logger.debug(rating+"\nTags:"+",".join(clipped_tags))
+        logger.debug("Tag Img/Frame:"+rating+"\nTags:"+",".join(clipped_tags))
         return rating, clipped_tags
 
     def tag_video(self,
@@ -150,8 +154,8 @@ class TaggerModel:
                   enable_auto_namespace: bool = False,
                   rating_only: bool = False,
                   threshold: float = 0.35) -> tuple[str | None, list]:
-        rating_sequence = {"general": 0, "questionable": 2,
-                           "sensitive": 1, "explicit": 3}
+        rating_sequence = {"general": 0, "questionable": 1,
+                           "sensitive": 2, "explicit": 3}
         # 1. 将视频 bytes 写入临时文件，以便 OpenCV 读取
         with tempfile.NamedTemporaryFile(suffix=".mp4") as temp_video:
             temp_video.write(content)
@@ -183,6 +187,7 @@ class TaggerModel:
                 # --- 以下进入你原来的逻辑 ---
                 rating, tags = self.tag(
                     image, enable_auto_namespace, rating_only, threshold)
+                tags = [tag for tag in tags if not tag.startswith("rating")]
 
                 # 处理 Rating (记录每一帧的最高评级)
                 if self.has_rating:
@@ -206,7 +211,7 @@ class TaggerModel:
             final_rating = "unknown"
             logger.info(f"No rating found?\n{','.join(unique_tags)}")
         # --- 原有的输出逻辑 ---
-        logger.debug(final_rating+"\nTags:"+",".join(unique_tags))
+        logger.debug("Tag Video:"+final_rating+"\nTags:"+",".join(unique_tags))
 
         if self.has_rating:
             unique_tags.append("rating:" + final_rating)
@@ -269,12 +274,9 @@ class TaggerModel:
         return results
 
     @classmethod
-    def BUILD_REGISTRY(cls):
+    def BUILD_REGISTRY(cls, root_path: Path = Path(__file__).parent.parent.parent):
         """Build the model registry by scanning the `models` directory."""
-
-        # root_path = typer.get_app_dir("omni-tagger")
-        root_path = Path(__file__).parent.parent.parent
-        model_root_path = Path()/"models"
+        model_root_path = root_path/"models"
         for iter_path in model_root_path.iterdir():
             if not iter_path.is_dir():
                 continue

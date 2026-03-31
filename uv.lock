@@ -659,8 +659,8 @@ wheels = [
 ]
 
 [[package]]
-name = "omni-tagger"
-version = "0.1.0"
+name = "omni-anime-tagger"
+version = "1.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "deepdanbooru" },
