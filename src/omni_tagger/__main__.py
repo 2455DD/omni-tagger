@@ -25,15 +25,23 @@ hydrus = typer.Typer()
 app.add_typer(hydrus, name="hydrus")
 
 
-def prepare():
-    setup_logger(enable_file_logging=True, enable_debug=False)
+@hydrus.callback()
+def prepare_for_hydrus():
     root_path = Path(__file__).parent.parent.parent
     print(f"[bold green]Detected Root Path:\t{root_path}[/bold green]")
     TaggerModel.BUILD_REGISTRY(root_path)
 
 
+@app.callback()
+def global_prepare(
+    enable_verbose: bool = typer.Option(False, "--verbose")
+):
+    setup_logger(enable_file_logging=True, enable_debug=enable_verbose)
+
+
 def setup_logger(enable_file_logging: bool = True,
-                 enable_debug: bool = False):
+                 enable_debug: bool = False,
+                 root_path: Path = Path(__file__).parent.parent.parent):
 
     # 清除默认配置
     logger.remove()
@@ -69,7 +77,7 @@ def setup_logger(enable_file_logging: bool = True,
     # 文件日志（无颜色，保留更多信息）
     if enable_file_logging:
         logger.add(
-            "logs/image-renamer.log",
+            root_path/"logs/image-renamer.log",
             rotation="1 week",
             retention="1 month",
             level="INFO",
@@ -111,7 +119,7 @@ def get_hashes_from_clipboard(limit: int = -1) -> list[str] | str:
 
 @hydrus.command(name="print_model", help="Print Model Registry")
 def hydrus_print_model():
-    prepare()
+    prepare_for_hydrus()
     for i, (k, v) in enumerate(TaggerModel.REGISTRY.items()):
         print("="*30)
         print_dict(v, title=f"第{i+1}个模型{k}注册表")
@@ -134,7 +142,7 @@ def hydrus_eval_tag(
         help="Let model decide auto namespace",)] = False
 
 ):
-    prepare()
+    prepare_for_hydrus()
     if (length := len(TaggerModel.REGISTRY)) == 0:
         raise ValueError("No Model Registration Found")
     elif length > 1:
