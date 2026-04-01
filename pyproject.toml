@@ -4,7 +4,7 @@ version = "1.0.1"
 description = "A simple tagger to tag your medias by user-defined open-source AI model, especially working for Hydrus Network."
 license = "GPL-2.0-or-later"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.11.0, <3.12"
 dependencies = [
     "deepdanbooru",
     "dotenv>=0.9.9",
@@ -13,7 +13,7 @@ dependencies = [
     "nvidia-cuda-runtime-cu12 ==12.1.105", # or >=12.1.105,<12.9
     "nvidia-cudnn-cu12==9.1.0.70",
     "onnxruntime-gpu==1.20.1",
-    "opencv-python>=4.13.0.92",
+    "opencv-python<4.10",
     "pandas>=3.0.1",
     "platformdirs>=4.9.4",
     "pydantic>=2.12.5",
@@ -30,6 +30,7 @@ dependencies = [
 deepdanbooru = { git = "https://github.com/KichangKim/DeepDanbooru", rev = "master" }
 torch = [{ index = "pytorch-cu121" }]
 torchvision = [{ index = "pytorch-cu121" }]
+dghs-imgutils = { git = "https://github.com/deepghs/imgutils", rev = "main" }
 
 [build-system]
 requires = ["hatchling"]
