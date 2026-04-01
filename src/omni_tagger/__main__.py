@@ -16,6 +16,7 @@ from rich.progress import Progress, SpinnerColumn, TextColumn, track
 from questionary import select
 
 from omni_tagger.config import HydrusConfig, cli_app, AppSetting
+from omni_tagger.config.cli_app import config_app
 
 app = typer.Typer(
     name="omni-tagger",
@@ -23,7 +24,7 @@ app = typer.Typer(
 hydrus = typer.Typer()
 
 app.add_typer(hydrus, name="hydrus")
-app.add_typer(cli_app, name="config")
+app.add_typer(config_app, name="config")
 
 
 @hydrus.callback()
@@ -144,21 +145,46 @@ def hydrus_eval_tag(
 
 ):
     prepare_for_hydrus()
-    if (length := len(TaggerModel.REGISTRY)) == 0:
-        raise ValueError("No Model Registration Found")
-    elif length > 1:
-        model_select = select("Choose a registered model",
-                              choices=list(TaggerModel.REGISTRY.keys()),
-                              use_arrow_keys=True,
-                              use_jk_keys=False,
-                              use_search_filter=True,
-                              ).ask()
-    else:
-        model_select, _ = next(iter(TaggerModel.REGISTRY.items()))
     config: AppSetting = AppSetting()
+    if config.last_used_model != "none":
+        default_model, default_variant = config.last_used_model.split("/", 1)
+    elif config.default_model != "none":
+        default_model, default_variant = config.default_model.split("/", 1)
+    else:
+        default_model, default_variant = None, None
+    model_select = select("Choose a model",
+                          choices=list(TaggerModel.AVAILABLE_MODELS.keys()),
+                          default=default_model if default_model in TaggerModel.AVAILABLE_MODELS else None,
+                          use_arrow_keys=True,
+                          use_jk_keys=False,
+                          use_search_filter=True,
+                          ).ask()
+    if model_select == "custom":
+        if (length := len(TaggerModel.REGISTRY)) == 0:
+            raise ValueError("No Model Registration Found")
+        elif length > 1:
+            var_select = select("Choose a registered model",
+                                choices=list(TaggerModel.REGISTRY.keys()),
+                                use_arrow_keys=True,
+                                use_jk_keys=False,
+                                use_search_filter=True,
+                                ).ask()
+        else:
+            model_select, _ = next(iter(TaggerModel.REGISTRY.items()))
+    elif len(TaggerModel.AVAILABLE_MODELS[model_select]) != 0:
+        var_select = select("Choose a model variant",
+                            choices=TaggerModel.AVAILABLE_MODELS[model_select],
+                            default=default_variant if default_variant in TaggerModel.AVAILABLE_MODELS[
+                                model_select] else None,
+                            use_arrow_keys=True,
+                            use_jk_keys=False,
+                            use_search_filter=True,
+                            ).ask()
     client = HydrusClient(config.hydrus.api_key,
                           config.hydrus.endpoint, config.hydrus.tag_service)
-    tagger = TaggerModel(model_select)
+    config.last_used_model = f"{model_select}/{var_select}" if var_select else f"{model_select}/none"
+    config.save()
+    tagger = TaggerModel(model_select, var_select)
 
     contents = client.pull_medias(hashes)
     video_contents = [content for content in contents if content[0] == "video"]
