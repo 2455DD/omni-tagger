@@ -54,6 +54,20 @@ KAOMOJIS = [  # 颜文字
 
 class TaggerModel:
     REGISTRY: dict[str, dict[str, Any]] = {}
+    NO_RATING_PREFIX_LIST: tuple[str] = ("pixai")
+
+    IMGUTILS_MODEL_MAPPING = {
+        "wd": ("wd14", "get_wd14_tags"),
+        "camie": ("camie", "get_camie_tags"),
+        "pixai": ("pixai", "get_pixai_tags"),
+    }
+
+    AVAILABLE_MODELS = {
+        "wd": WD14_MODEL_NAMES.keys(),
+        "camie": ["initial", "refined"],
+        "pixai": [],
+        "custom": [],
+    }
 
     def __init__(self,
                  model_name: str,
