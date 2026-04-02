@@ -243,6 +243,7 @@ class TaggerModel:
                         [f"character:{char}" for char in chars if char not in KAOMOJIS])
                 else:
                     tags.extend(chars)
+                rating = max(rating, key=rating.get)
             else:
                 rating = None
                 if self.model_name.startswith("pixai"):

@@ -133,9 +133,12 @@ def hydrus_eval_tag(
     hashes: Annotated[list[str], typer.Argument(
         default_factory=get_hashes_from_clipboard,
         help="hashes of target media")],
-    threshold: Annotated[float, typer.Option(
-        "--threshold",
-        help="threshold to accept tags")] = 0.35,
+    general_threshold: Annotated[float, typer.Option(
+        "--general_threshold",
+        help="threshold to accept tags")] = -1,
+    character_threshold: Annotated[float, typer.Option(
+        "--character_threshold",
+        help="threshold to accept tags")] = -1,
     enable_auto_namespace: Annotated[bool, typer.Option(
         "--enable-auto-namespace",
         help="Let model decide auto namespace",)] = True,
@@ -147,9 +150,17 @@ def hydrus_eval_tag(
     prepare_for_hydrus()
     config: AppSetting = AppSetting()
     if config.last_used_model != "none":
-        default_model, default_variant = config.last_used_model.split("/", 1)
+        default_model = config.last_used_model.split("/", 1)
+        if len(default_model) != 2:
+            default_model = default_model[0]
+        else:
+            default_model, default_variant = default_model
     elif config.default_model != "none":
-        default_model, default_variant = config.default_model.split("/", 1)
+        default_model = config.default_model.split("/", 1)
+        if len(default_model) != 2:
+            default_model = default_model[0]
+        else:
+            default_model, default_variant = default_model
     else:
         default_model, default_variant = None, None
     model_select = select("Choose a model",
@@ -180,11 +191,18 @@ def hydrus_eval_tag(
                             use_jk_keys=False,
                             use_search_filter=True,
                             ).ask()
+    else:
+        var_select = None
     client = HydrusClient(config.hydrus.api_key,
                           config.hydrus.endpoint, config.hydrus.tag_service)
     config.last_used_model = f"{model_select}/{var_select}" if var_select else f"{model_select}/none"
     config.save()
     tagger = TaggerModel(model_select, var_select)
+
+    if general_threshold < 0:
+        general_threshold = config.general_threshold
+    if character_threshold < 0:
+        character_threshold = config.character_threshold
 
     contents = client.pull_medias(hashes)
     video_contents = [content for content in contents if content[0] == "video"]
@@ -200,7 +218,7 @@ def hydrus_eval_tag(
                 category, hash, content = content
                 task = progress.add_task("Tagging", total=1)
                 query_tags = tagger.tag_media(
-                    category, content, enable_auto_namespace, rating_only, threshold)
+                    category, content, enable_auto_namespace, rating_only, general_threshold, character_threshold)
                 if query_tags[0] == "error":
                     logger.error(f"Error for {hash}")
                     continue
@@ -217,7 +235,7 @@ def hydrus_eval_tag(
     ) as progress:
         task = progress.add_task("Tagging", total=1)
         query_tags = tagger.batch_tag(
-            other_contents, enable_auto_namespace, rating_only, threshold)
+            other_contents, enable_auto_namespace, rating_only, general_threshold, character_threshold)
         progress.update(task, completed=True, visible=False)
         task = progress.add_task("Pushing", total=len(hashes))
         for content, tags in track(zip(other_contents, query_tags), description="Pushing"):

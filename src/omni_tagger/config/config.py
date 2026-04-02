@@ -24,6 +24,10 @@ class AppSetting(BaseSettings):
         "none", description="The last used model, used for auto-selecting the model in the next run")
     default_model: str = Field(
         "none", description="The default model to use when no last used model is found")
+    general_threshold: float = Field(
+        0.35, description="General threshold for accepting tags")
+    character_threshold: float = Field(
+        0.35, description="Threshold for accepting character tags")
 
     hydrus: HydrusConfig = Field(
         default_factory=HydrusConfig, description="Config of Hydrus Connection")
