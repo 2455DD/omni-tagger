@@ -1,1 +1,1 @@
-from .__main__ import app, hydrus
+from .__main__ import app
