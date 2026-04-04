@@ -1,5 +1,6 @@
 [project]
 name = "omni-anime-tagger"
+authors = [{ name = "CannedFish", email = "help@cannedfishsan.com" }]
 version = "1.0.1"
 description = "A simple tagger to tag your medias by user-defined open-source AI model, especially working for Hydrus Network."
 license = "GPL-2.0-or-later"
