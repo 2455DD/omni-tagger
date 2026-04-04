@@ -9,6 +9,7 @@ from rich import print
 from rich.progress import Progress, SpinnerColumn, TextColumn, track
 
 from omni_tagger.config import AppSetting, HydrusConfig
+from omni_tagger.config.state import QuestionaryState
 from omni_tagger.modules.hydrus import HydrusClient
 from omni_tagger.modules.tagger import TaggerModel
 from omni_tagger.utils.pretty_print import print_dict
@@ -46,9 +47,10 @@ def get_hashes_from_clipboard(limit: int = -1) -> list[str] | str:
 
 @hydrus_app.callback()
 def prepare_for_hydrus():
-    root_path = Path(__file__).parent.parent.parent.parent
-    print(f"[bold green]Detected Root Path:\t{root_path}[/bold green]")
-    TaggerModel.BUILD_REGISTRY(root_path)
+    config = AppSetting()
+    model_root = Path(config.custom_model_dir)
+    print(f"[bold green]Model root Path:\t{model_root}[/bold green]")
+    TaggerModel.BUILD_REGISTRY(model_root)
 
 
 @hydrus_app.command(name="print_model", help="Print Model Registry")
@@ -84,27 +86,19 @@ def hydrus_eval_tag(
 ):
     prepare_for_hydrus()
     config: AppSetting = AppSetting()
-    if config.last_used_model != "none":
-        default_model = config.last_used_model.split("/", 1)
-        if len(default_model) != 2:
-            default_model = default_model[0]
-        else:
-            default_model, default_variant = default_model
-    elif config.default_model != "none":
-        default_model = config.default_model.split("/", 1)
-        if len(default_model) != 2:
-            default_model = default_model[0]
-        else:
-            default_model, default_variant = default_model
-    else:
-        default_model, default_variant = None, None
+    questionary_state = QuestionaryState()
+
+    last_used_model = questionary_state.last_selected_model if questionary_state.last_selected_model != "none" else None
+    last_used_variant = questionary_state.last_selected_variant if questionary_state.last_selected_variant != "none" else None
+
     model_select = select("Choose a model",
                           choices=list(TaggerModel.AVAILABLE_MODELS.keys()),
-                          default=default_model if default_model in TaggerModel.AVAILABLE_MODELS else None,
+                          default=last_used_model,
                           use_arrow_keys=True,
                           use_jk_keys=False,
                           use_search_filter=True,
                           ).ask()
+    questionary_state.last_selected_model = model_select
     if model_select == "custom":
         if (length := len(TaggerModel.REGISTRY)) == 0:
             raise ValueError("No Model Registration Found")
@@ -118,20 +112,26 @@ def hydrus_eval_tag(
         else:
             model_select, _ = next(iter(TaggerModel.REGISTRY.items()))
     elif len(TaggerModel.AVAILABLE_MODELS[model_select]) != 0:
+        if last_used_variant and last_used_variant in TaggerModel.AVAILABLE_MODELS[model_select]:
+            default_variant = last_used_variant
+        else:
+            default_variant = None
         var_select = select("Choose a model variant",
                             choices=TaggerModel.AVAILABLE_MODELS[model_select],
-                            default=default_variant if default_variant in TaggerModel.AVAILABLE_MODELS[
-                                model_select] else None,
+                            default=default_variant,
                             use_arrow_keys=True,
                             use_jk_keys=False,
                             use_search_filter=True,
                             ).ask()
+        questionary_state.last_selected_variant = var_select
     else:
         var_select = None
+
+    questionary_state.save_state()
+
     client = HydrusClient(config.hydrus.api_key,
                           config.hydrus.endpoint, config.hydrus.tag_service)
-    config.last_used_model = f"{model_select}/{var_select}" if var_select else f"{model_select}/none"
-    config.save()
+
     tagger = TaggerModel(model_select, var_select)
 
     if general_threshold < 0:

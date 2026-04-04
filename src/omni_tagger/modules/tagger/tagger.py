@@ -425,9 +425,8 @@ class TaggerModel:
         return results
 
     @classmethod
-    def BUILD_REGISTRY(cls, root_path: Path = Path(__file__).parent.parent.parent):
+    def BUILD_REGISTRY(cls, model_root_path: Path):
         """Build the model registry by scanning the `models` directory."""
-        model_root_path = root_path/"models"
         for iter_path in model_root_path.iterdir():
             if not iter_path.is_dir():
                 continue

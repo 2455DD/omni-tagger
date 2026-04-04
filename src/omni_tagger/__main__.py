@@ -1,18 +1,8 @@
-from itertools import chain
 from pathlib import Path
 import sys
 
-from omni_tagger.cli import config
-from omni_tagger.utils.pretty_print import print_dict
-from omni_tagger.modules.tagger import TaggerModel
-from omni_tagger.modules.hydrus import HydrusClient
-from functools import partial
-from typing import Annotated
-
-import pyperclip
 from loguru import logger
 import typer
-from rich import print
 
 from omni_tagger.config import HydrusConfig, AppSetting
 from omni_tagger.cli.config import config_app
