@@ -73,7 +73,7 @@ class TaggerModel:
     }
 
     AVAILABLE_MODELS = {
-        "wd": WD14_MODEL_NAMES.keys(),
+        "wd": list(WD14_MODEL_NAMES.keys()),
         "camie": ["initial", "refined"],
         "pixai": [],
         "custom": [],
@@ -233,6 +233,7 @@ class TaggerModel:
         if rating_only:
             rating = self.tag_function(image, fmt=("rating"))
             tags = []
+            rating = max(rating, key=rating.get)
         else:
             if self.has_rating:
                 rating, general, chars = self.tag_function(

@@ -240,6 +240,8 @@ def hydrus_eval_tag(
         task = progress.add_task("Pushing", total=len(hashes))
         for content, tags in track(zip(other_contents, query_tags), description="Pushing"):
             category, hash, content = content
+            if tags[0] is not None:
+                tags[1].append(f"rating:{tags[0]}")
             tags[1].append(f"meta:ai tagged")
             client.push_tag(hash, tags[1])
             progress.update(task)
