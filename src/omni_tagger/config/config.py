@@ -2,13 +2,29 @@ import platformdirs
 from pathlib import Path
 from pydantic import BaseModel, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict, YamlConfigSettingsSource
+from importlib.metadata import metadata, PackageNotFoundError
+
 import yaml
 
 
 def get_config_path():
-    appname = "omni_tagger"
-    config_dir = Path(platformdirs.user_config_dir(appname))
-    config_dir.mkdir(parents=True, exist_ok=True)
+    appname = "omni-tagger-tagger"
+    try:
+        # 注意：这里用的是 pyproject.toml 里的 project.name
+        _metadata = metadata("omni-anime-tagger")
+        appname = _metadata.get("Name", appname)
+        author = _metadata.get("Author", "cannedfish")
+        version = _metadata.get("omni-anime-tagger", "unknown")
+
+    except PackageNotFoundError:
+        # 如果包没被安装（比如直接从源码目录运行），会抛出此异常
+        author = "cannedfish"
+        version = "unknown"
+    config_dir = Path(platformdirs.user_config_dir(
+        appname,
+        author=False,
+        ensure_exists=True,
+    ))
     return config_dir / "config.yaml"
 
 
