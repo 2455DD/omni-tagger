@@ -2,18 +2,22 @@ from pathlib import Path
 import sys
 
 from loguru import logger
+import platformdirs
 import typer
 
 from omni_tagger.config import HydrusConfig, AppSetting
 from omni_tagger.cli.config import config_app
 from omni_tagger.cli.hydrus import hydrus_app
+from omni_tagger.cli.logs import log_app
 
+from omni_tagger.utils.get_pkg_metadata import get_my_pkg_metadata
 app = typer.Typer(
     name="omni-tagger",
     help="A versatile media tagging tool that tags image, animation and video via custom models.")
 
 app.add_typer(hydrus_app, name="hydrus")
 app.add_typer(config_app, name="config")
+app.add_typer(log_app, name="log")
 
 
 @app.callback()
@@ -24,8 +28,7 @@ def global_prepare(
 
 
 def setup_logger(enable_file_logging: bool = True,
-                 enable_debug: bool = False,
-                 root_path: Path = Path(__file__).parent.parent.parent):
+                 enable_debug: bool = False,):
 
     # 清除默认配置
     logger.remove()
@@ -60,8 +63,11 @@ def setup_logger(enable_file_logging: bool = True,
 
     # 文件日志（无颜色，保留更多信息）
     if enable_file_logging:
+        metadata = get_my_pkg_metadata()
+        log_path = platformdirs.user_log_path(metadata.get(
+            "Name", "omni-anime-tagger"), appauthor=False, ensure_exists=True)
         logger.add(
-            root_path/"logs/image-renamer.log",
+            log_path/"tagger.log",
             rotation="1 week",
             retention="1 month",
             level="INFO",
