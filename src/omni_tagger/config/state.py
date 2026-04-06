@@ -16,7 +16,7 @@ class QuestionaryState:
     STATE_FILE_PATH: ClassVar[Path] = None
 
     def __post_init__(self):
-        appname = "omni-tagger-tagger"
+        appname = "omni-anime-tagger"
         try:
             # 注意：这里用的是 pyproject.toml 里的 project.name
             _metadata = metadata("omni-anime-tagger")

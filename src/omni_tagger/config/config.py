@@ -7,19 +7,21 @@ from importlib.metadata import metadata, PackageNotFoundError
 import yaml
 
 
-def get_config_path():
-    appname = "omni-tagger-tagger"
-    try:
-        # 注意：这里用的是 pyproject.toml 里的 project.name
-        _metadata = metadata("omni-anime-tagger")
-        appname = _metadata.get("Name", appname)
-        author = _metadata.get("Author", "cannedfish")
-        version = _metadata.get("omni-anime-tagger", "unknown")
+appname = "omni-anime-tagger"
+try:
+    # 注意：这里用的是 pyproject.toml 里的 project.name
+    _metadata = metadata("omni-anime-tagger")
+    appname = _metadata.get("Name", appname)
+    author = _metadata.get("Author", "cannedfish")
+    version = _metadata.get("omni-anime-tagger", "unknown")
 
-    except PackageNotFoundError:
-        # 如果包没被安装（比如直接从源码目录运行），会抛出此异常
-        author = "cannedfish"
-        version = "unknown"
+except PackageNotFoundError:
+    # 如果包没被安装（比如直接从源码目录运行），会抛出此异常
+    author = "cannedfish"
+    version = "unknown"
+
+
+def get_config_path():
     config_dir = Path(
         platformdirs.user_config_dir(
             appname,
@@ -46,7 +48,8 @@ class AppSetting(BaseSettings):
         0.35, description="Threshold for accepting character tags"
     )
     custom_model_dir: Path = Field(
-        platformdirs.user_data_path("omni_tagger") / "custom_models",
+        platformdirs.user_data_path(
+            appname, False, ensure_exists=True) / "custom_models",
         description="Directory to store custom models",
     )
 
