@@ -1,11 +1,10 @@
-import platformdirs
+from importlib.metadata import PackageNotFoundError, metadata
 from pathlib import Path
-from pydantic import BaseModel, Field, ValidationError
-from pydantic_settings import BaseSettings, SettingsConfigDict, YamlConfigSettingsSource
-from importlib.metadata import metadata, PackageNotFoundError
 
+import platformdirs
 import yaml
-
+from pydantic import BaseModel, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict, YamlConfigSettingsSource
 
 appname = "omni-anime-tagger"
 try:
@@ -48,14 +47,15 @@ class AppSetting(BaseSettings):
         0.35, description="Threshold for accepting character tags"
     )
     custom_model_dir: Path = Field(
-        platformdirs.user_data_path(
-            appname, False, ensure_exists=True) / "custom_models",
+        platformdirs.user_data_path(appname, False, ensure_exists=True)
+        / "custom_models",
         description="Directory to store custom models",
     )
 
     hydrus: HydrusConfig = Field(
         default=HydrusConfig(
-            api_key="", endpoint="http://localhost:45869", tag_service="Omni_tagged"),
+            api_key="", endpoint="http://localhost:45869", tag_service="Omni_tagged"
+        ),
         description="Config of Hydrus Connection",
     )
 
