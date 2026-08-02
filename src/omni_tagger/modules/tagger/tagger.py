@@ -1,25 +1,18 @@
 import importlib
-import os
 import re
-import torch
 import tempfile
-from collections import Counter
-from enum import Enum
+from collections.abc import Callable
 from functools import partial
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, ClassVar
 
 import cv2
-import numpy as np
-import pandas as pd
 import typer
 import yaml
-from imgutils.tagging.camie import get_camie_tags
-from imgutils.tagging.pixai import get_pixai_tags
-from imgutils.tagging.wd14 import MODEL_NAMES as WD14_MODEL_NAMES
 from imgutils.tagging.format import remove_underline
 from imgutils.tagging.overlap import drop_overlap_tags
+from imgutils.tagging.wd14 import MODEL_NAMES as WD14_MODEL_NAMES
 from loguru import logger
 from PIL import Image, ImageFile
 from rich.progress import track
@@ -28,16 +21,16 @@ from omni_tagger.modules.tagger.namespace_helper import NamespaceHelper
 from omni_tagger.modules.tagger.onnx import OnnxModel
 from omni_tagger.modules.tagger.preprocessor import default_preprocess
 
-tag_escape_pattern = re.compile(r'([\\()])')
+tag_escape_pattern = re.compile(r"([\\()])")
 use_cpu = True
 
 Image.MAX_IMAGE_PIXELS = None
 ImageFile.LOAD_TRUNCATED_IMAGES = True
 
 if use_cpu:
-    tf_device_name = '/cpu:0'
+    tf_device_name = "/cpu:0"
 else:
-    tf_device_name = '/gpu:0'
+    tf_device_name = "/gpu:0"
 
 KAOMOJIS = [  # 颜文字
     "0_0",
@@ -63,60 +56,108 @@ KAOMOJIS = [  # 颜文字
 
 
 class TaggerModel:
-    REGISTRY: dict[str, dict[str, Any]] = {}
-    NO_RATING_PREFIX_LIST: tuple[str] = ("pixai")
+    """
+    OmniTagger 的模型层。
 
-    IMGUTILS_MODEL_MAPPING = {
+    实现模型初始化与配置，并为多媒体文件提供端到端的预测与标注能力。
+
+    Attributes:
+        REGISTRY (dict[str, dict[str, Any]]):
+            本地自定义模型注册表。键为模型名称（model_name），值为对应模型的配置字典。
+
+        NO_RATING_PREFIX_LIST (list[str]):
+            不支持 rating 标签的模型前缀列表。
+
+        IMGUTILS_MODEL_TAGFUNC_MAPPING (dict[str, tuple[str, str]]):
+            `imgutils` 支持的模型映射。键为模型族名称，值为
+            `(所属子模块名称, 标注函数名称)` 二元组。
+
+        AVAILABLE_MODELS (dict[str, list[str]]):
+            所有可用模型族及其支持的模型变体。
+            键为模型族名称，值为对应模型名称列表。
+
+    Examples:
+        >>> TaggerModel.BUILD_REGISTRY(...)
+        >>> model = TaggerModel()
+        >>> model.batch_tag(files)  # 批量标注
+        >>> model.tag_media("video",file_bytes,)   # 标注单个文件
+    """
+
+    REGISTRY: ClassVar[dict[str, dict[str, Any]]] = {}
+    NO_RATING_PREFIXES: ClassVar[frozenset[str]] = "pixai"
+
+    IMGUTILS_MODEL_TAGFUNC_MAPPING: ClassVar[dict[str, tuple[str, str]]] = {
         "wd": ("wd14", "get_wd14_tags"),
         "camie": ("camie", "get_camie_tags"),
         "pixai": ("pixai", "get_pixai_tags"),
     }
 
-    AVAILABLE_MODELS = {
+    AVAILABLE_MODELS: ClassVar[dict[str, list[str]]] = {
         "wd": list(WD14_MODEL_NAMES.keys()),
         "camie": ["initial", "refined"],
         "pixai": [],
         "custom": [],
     }
 
-    def __init__(self,
-                 model_name: str,
-                 variant: Optional[str] = None,
-                 preprocess: Optional[Callable] = None):
+    def __init__(
+        self,
+        model_name: str,
+        variant: str | None = None,
+        preprocess: Callable | None = None,
+    ):
+        """
+        初始化标注模型，
+
+        Args:
+            model_name (str): 模型所属的大类
+            variant (str | None, optional): 模型的变种，当model_name=="custom"时指自定义模型名. Defaults to None.
+            preprocess (Callable | None, optional): 自定义前处理函数，
+                如果为自定义模型时且未给出前处理函数时会自定义为`omni_tagger.modules.tagger.preprocessor.default_preprocess`。
+                Defaults to None.
+
+        Raises:
+            ValueError: 未给出给定参数或参数不合法
+            NotImplementedError: model_name不为custom时model_name没有在IMGUTILS_MODEL_TAGFUNC_MAPPING中找到
+        """
         if model_name == "custom":
             if variant is None:
                 raise ValueError(
-                    "Custom model name is not provided, please provide a model name in the registry.")
-            logger.info(
-                f"Loading custom model {variant} from registry...")
+                    "Custom model name is not provided, please provide a model name in the registry."
+                )
+            logger.info(f"Loading custom model {variant} from registry...")
             self.use_custom_model = True
             self._load_from_onnx(variant)
         else:
             self.use_custom_model = False
             self.model_name = model_name
             self.variant = variant
-            self.has_rating = (not model_name.startswith(
-                self.NO_RATING_PREFIX_LIST))
+            self.has_rating = True
+            for no_rating_prefix in self.NO_RATING_PREFIX_LIST:
+                if model_name.startswith(no_rating_prefix):
+                    self.has_rating = False
+                    break
             self.tag_function: Callable
-            for prefix, imp_path in self.IMGUTILS_MODEL_MAPPING.items():
+            for prefix, imp_path in self.IMGUTILS_MODEL_TAGFUNC_MAPPING.items():
                 if model_name.startswith(prefix):
-                    module = importlib.import_module(
-                        f"imgutils.tagging.{imp_path[0]}")
+                    module = importlib.import_module(f"imgutils.tagging.{imp_path[0]}")
                     self.tag_function = getattr(module, imp_path[1])
                     break
             else:
-                raise ValueError(
-                    f"Model {model_name} is not supported in imgutils tagging yet.")
+                raise NotImplementedError(
+                    f"Model {model_name} is not supported in imgutils tagging yet."
+                )
         if self.use_custom_model:
             if preprocess is None:
                 self.preprocess: Callable = partial(
-                    default_preprocess, size=self.model.height)
+                    default_preprocess, size=self.model.height
+                )
             else:
                 self.preprocess: Callable = preprocess
         else:
             self.preprocess = None
             logger.warning(
-                "Warning: Using imgutils tagging does not support custom preprocess function, ignoring the provided one.")
+                "Warning: Using imgutils tagging does not support custom preprocess function, ignoring the provided one."
+            )
 
     def _load_from_onnx(self, model_name: str):
         """Load Model from customized model_path checkpoint
@@ -135,12 +176,14 @@ class TaggerModel:
         tag_path = self.model_info.get("tag_path", None)
         if tag_path is None:
             raise ValueError(
-                f"Model {model_name} doesn't have a tag_path field in metainfo.yaml")
+                f"Model {model_name} doesn't have a tag_path field in metainfo.yaml"
+            )
         else:
             tag_path = Path(tag_path)
         if self.checkpoint_path is None:
             raise ValueError(
-                f"Model {model_name} does not have a checkpoint_path field in metainfo.yaml.")
+                f"Model {model_name} does not have a checkpoint_path field in metainfo.yaml."
+            )
         else:
             self.checkpoint_path = Path(self.checkpoint_path)
             if not self.checkpoint_path.is_file():
@@ -151,28 +194,29 @@ class TaggerModel:
         self.tags = self.tag_helper.tags
 
         if self.checkpoint_path.suffix == ".onnx":
-            self.model = OnnxModel(self.checkpoint_path,
-                                   self.tag_helper.tables)
+            self.model = OnnxModel(self.checkpoint_path, self.tag_helper.tables)
         else:
             raise NotImplementedError("Only support ONNX right now")
 
-    def _tag_onnx(self,
-                  image: Image.Image,
-                  enable_auto_namespace: bool = False,
-                  rating_only: bool = False,
-                  threshold: float = 0.7) -> Tuple[str, list[str]]:
+    def _tag_onnx(
+        self,
+        image: Image.Image,
+        enable_auto_namespace: bool = False,
+        rating_only: bool = False,
+        threshold: float = 0.7,
+    ) -> tuple[str, list[str]]:
         image = self.preprocess(image)
         tag_confidents = self.model(image)
         rating = "none"
         if self.has_rating:
             # first X items are for rating
-            ratings = dict(tag_confidents[:self.num_rating].values)
+            ratings = dict(tag_confidents[: self.num_rating].values)
 
             # rest are regular tags
-            tags = dict(tag_confidents[self.num_rating:].values)
+            tags = dict(tag_confidents[self.num_rating :].values)
 
             ratings["none"] = 0.0
-            for key in ratings.keys():
+            for key in ratings.keys():  # noqa: PLC0206, SIM118
                 if ratings[key] > ratings[rating]:
                     rating = key
         else:
@@ -182,11 +226,12 @@ class TaggerModel:
         _tags: list[str] = []
         # Select Rating Tags
         if not rating_only:
-            for key in tags.keys():
-                if (tags[key] > threshold):
+            for key in tags:
+                if tags[key] > threshold:
                     _tags.append(key)
-                    clipped_tags.append(key.replace(
-                        "_", " ") if key not in KAOMOJIS else key)
+                    clipped_tags.append(
+                        key.replace("_", " ") if key not in KAOMOJIS else key
+                    )
         if enable_auto_namespace:
             clipped_tags.clear()
             for tag in _tags:
@@ -201,35 +246,38 @@ class TaggerModel:
                 if category == "rating":
                     continue
                 elif category != "general":
-                    clipped_tags.append(category+":"+tag)
+                    clipped_tags.append(category + ":" + tag)
                 else:
                     clipped_tags.append(tag)
 
         if self.has_rating:
-            clipped_tags.append("rating:"+rating)
-            logger.debug("Tag Img/Frame:"+rating +
-                         "\nTags:"+",".join(clipped_tags))
+            clipped_tags.append("rating:" + rating)
+            logger.debug("Tag Img/Frame:" + rating + "\nTags:" + ",".join(clipped_tags))
         else:
-            logger.debug("Tag Img/Frame:"+"\nTags:"+",".join(clipped_tags))
+            logger.debug("Tag Img/Frame:" + "\nTags:" + ",".join(clipped_tags))
         return rating, clipped_tags
 
-    def _tag_by_imgutils(self,
-                         image: Image.Image,
-                         enable_auto_namespace: bool = False,
-                         rating_only: bool = False,
-                         character_threshold: float = 0.7,
-                         general_threshold: float = 0.7,
-                         force_rating: bool = False) -> Tuple[str, list[str]]:
+    def _tag_by_imgutils(
+        self,
+        image: Image.Image,
+        enable_auto_namespace: bool = False,
+        rating_only: bool = False,
+        character_threshold: float = 0.7,
+        general_threshold: float = 0.7,
+        force_rating: bool = False,
+    ) -> tuple[str, list[str]]:
         if rating_only and not self.has_rating:
-            typer.echo("[yellow]Warning: Model does not support rating, but rating_only is set to True.[/yellow]\n\
-                       Using [bold red]'wd14/SwinV2_v3'[/bold red] as rating model")
+            typer.echo(
+                "[yellow]Warning: Model does not support rating, but rating_only is set to True.[/yellow]\n\
+                       Using [bold red]'wd14/SwinV2_v3'[/bold red] as rating model"
+            )
             _original_function = self.tag_function
             from imgutils.tagging.wd14 import get_wd14_tags
+
             self.tag_function = get_wd14_tags
         if self.variant is not None:
             logger.debug(f"Using model variant {self.variant}")
-            self.tag_function = partial(
-                self.tag_function, model_name=self.variant)
+            self.tag_function = partial(self.tag_function, model_name=self.variant)
         if rating_only:
             rating = self.tag_function(image, fmt=("rating"))
             tags = []
@@ -237,11 +285,13 @@ class TaggerModel:
         else:
             if self.has_rating:
                 rating, general, chars = self.tag_function(
-                    image, fmt=("rating", "general", "character"))
+                    image, fmt=("rating", "general", "character")
+                )
                 tags = list(general.keys()).copy()
                 if enable_auto_namespace:
                     tags.extend(
-                        [f"character:{char}" for char in chars if char not in KAOMOJIS])
+                        [f"character:{char}" for char in chars if char not in KAOMOJIS]
+                    )
                 else:
                     tags.extend(chars)
                 rating = max(rating, key=rating.get)
@@ -249,22 +299,34 @@ class TaggerModel:
                 rating = None
                 if self.model_name.startswith("pixai"):
                     general, ip2chars = self.tag_function(
-                        image, fmt=("general", "ips_mapping"), thresholds={"general": general_threshold, "character": character_threshold})
+                        image,
+                        fmt=("general", "ips_mapping"),
+                        thresholds={
+                            "general": general_threshold,
+                            "character": character_threshold,
+                        },
+                    )
                     tags = list(general.keys()).copy()
                     for char, ips in ip2chars.items():
                         if enable_auto_namespace:
-                            tags.append("character:"+char)
+                            tags.append("character:" + char)
                             tags.extend([f"series:{ip}" for ip in ips])
                         else:
                             tags.append(char)
                             tags.extend(ips)
                 else:
                     general, chars = self.tag_function(
-                        image, fmt=("general", "character"))
+                        image, fmt=("general", "character")
+                    )
                     tags = general.copy()
                     if enable_auto_namespace:
                         tags.extend(
-                            [f"character:{char}" for char in chars if char not in KAOMOJIS])
+                            [
+                                f"character:{char}"
+                                for char in chars
+                                if char not in KAOMOJIS
+                            ]
+                        )
                     else:
                         tags.extend(chars)
         tags = list(set(tags))
@@ -274,27 +336,48 @@ class TaggerModel:
             self.tag_function = _original_function
         return rating, tags
 
-    def tag(self,
-            image: Image.Image,
-            enable_auto_namespace: bool = False,
-            rating_only: bool = False,
-            character_threshold: float = 0.7,
-            general_threshold: float = 0.7,
-            force_rating: bool = False) -> Tuple[str, list[str]]:
+    def _tag_image(
+        self,
+        image: Image.Image,
+        enable_auto_namespace: bool = False,
+        rating_only: bool = False,
+        character_threshold: float = 0.7,
+        general_threshold: float = 0.7,
+        force_rating: bool = False,
+    ) -> tuple[str, list[str]]:
+        """标注单个照片，根据是否为自定义模型模式进行推理"""
         if self.use_custom_model:
-            return self._tag_onnx(image, enable_auto_namespace, rating_only, general_threshold)
+            return self._tag_onnx(
+                image, enable_auto_namespace, rating_only, general_threshold
+            )
         else:
-            return self._tag_by_imgutils(image, enable_auto_namespace, rating_only, character_threshold, general_threshold, force_rating)
+            return self._tag_by_imgutils(
+                image,
+                enable_auto_namespace,
+                rating_only,
+                character_threshold,
+                general_threshold,
+                force_rating,
+            )
 
-    def tag_video(self,
-                  content: bytes,
-                  enable_auto_namespace: bool = False,
-                  rating_only: bool = False,
-                  character_threshold: float = 0.35,
-                  general_threshold: float = 0.7,
-                  force_rating: bool = False) -> tuple[str | None, list]:
-        rating_sequence = {"general": 0, "questionable": 1,
-                           "sensitive": 2, "explicit": 3}
+    def _tag_video(
+        self,
+        content: bytes,
+        enable_auto_namespace: bool = False,
+        rating_only: bool = False,
+        character_threshold: float = 0.35,
+        general_threshold: float = 0.7,
+        force_rating: bool = False,
+    ) -> tuple[str | None, list]:
+        """标注视频内容，
+        由于没有现成的专用标注模型，选择从视频均匀采样多张图片进行标注最后进行聚合。
+        """
+        rating_sequence = {
+            "general": 0,
+            "questionable": 1,
+            "sensitive": 2,
+            "explicit": 3,
+        }
         # 1. 将视频 bytes 写入临时文件，以便 OpenCV 读取
         with tempfile.NamedTemporaryFile(suffix=".mp4") as temp_video:
             temp_video.write(content)
@@ -308,12 +391,14 @@ class TaggerModel:
             total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
             # 设定采样策略：例如均匀采样 5-10 帧
-            num_samples = min(8, max(3, total_frames//30))
+            num_samples = min(8, max(3, total_frames // 30))
             interval = max(1, total_frames // num_samples)
 
             all_frame_tags = []
-            highest_rating: Optional[str] = None
-            for i in track(range(num_samples), description="Tagging Video Frames", transient=True):
+            highest_rating: str | None = None
+            for i in track(
+                range(num_samples), description="Tagging Video Frames", transient=True
+            ):
                 cap.set(cv2.CAP_PROP_POS_FRAMES, i * interval)
                 ret, frame = cap.read()
                 if not ret:
@@ -324,14 +409,24 @@ class TaggerModel:
                 image = Image.fromarray(frame_rgb)
 
                 # --- 以下进入你原来的逻辑 ---
-                rating, tags = self.tag(
-                    image, enable_auto_namespace, rating_only, character_threshold, general_threshold, force_rating)
+                rating, tags = self._tag_image(
+                    image,
+                    enable_auto_namespace,
+                    rating_only,
+                    character_threshold,
+                    general_threshold,
+                    force_rating,
+                )
                 tags = [tag for tag in tags if not tag.startswith("rating")]
 
                 # 处理 Rating (记录每一帧的最高评级)
                 if self.has_rating:
                     current_rating = rating
-                    if highest_rating is None or rating_sequence[current_rating] > rating_sequence[highest_rating]:
+                    if (
+                        highest_rating is None
+                        or rating_sequence[current_rating]
+                        > rating_sequence[highest_rating]
+                    ):
                         highest_rating = current_rating
                 tags = list(set(tags))
                 tags = list(map(remove_underline, tags))
@@ -355,54 +450,98 @@ class TaggerModel:
         # --- 原有的输出逻辑 ---
         if final_rating is None:
             final_rating = "no_rating"
-        logger.debug("Tag Video:"+final_rating+"\nTags:"+",".join(unique_tags))
+        logger.debug("Tag Video:" + final_rating + "\nTags:" + ",".join(unique_tags))
 
         if self.has_rating:
             unique_tags.append("rating:" + final_rating)
 
         return final_rating, unique_tags
 
-    def batch_tag(self,
-                  hashes: list[tuple[str, str, bytes]],
-                  enable_auto_namespace: bool = False,
-                  rating_only: bool = False,
-                  general_threshold: float = 0.7,
-                  character_threshold: float = 0.7,
-                  force_rating: bool = False) -> list[tuple[str, list[str]]]:
+    def batch_tag(
+        self,
+        contents: list[tuple[str, str, bytes]],
+        enable_auto_namespace: bool = False,
+        rating_only: bool = False,
+        general_threshold: float = 0.7,
+        character_threshold: float = 0.7,
+        force_rating: bool = False,
+    ) -> list[tuple[str, list[str]]]:
+        """
+        批量标注多媒体文件
+
+        Args:
+            contents (list[tuple[str, str, bytes]]): 多媒体文件信息的三元组，其内容分别是：
+                - 多媒体文件类别: `image`/`video`
+                - 多媒体文件对应哈希：SHA256，仅为接口适配，本函数中实际未使用
+                - 多媒体文件内容：二进制
+            enable_auto_namespace (bool, optional): 允许为标注内容自动添加所属的命名空间 (如`char:`、`series:`)。Defaults to False.
+            rating_only (bool, optional): 仅进行评级. Defaults to False.
+            general_threshold (float, optional): 通用标签的接受阈值. Defaults to 0.7.
+            character_threshold (float, optional): 角色标签的接受阈值. Defaults to 0.7.
+            force_rating (bool, optional): 强制评级. Defaults to False.
+
+        Returns:
+            list[tuple[str, list[str]]]: 包含标注结果的列表
+        """
         results: list[tuple[str, list[str]]] = []
-        for value in track(hashes, description="Batch Tagging", transient=True):
+        for value in track(contents, description="Batch Tagging", transient=True):
             category, _, content = value
             match category:
                 case "image":
                     try:
                         image = Image.open(BytesIO(content))
                     except OSError as e:
-                        logger.error(
-                            f"Failed to open image: {e}, skipping...")
+                        logger.error(f"Failed to open image: {e}, skipping...")
                         results.append(("error", []))  # 或根据业务处理
                         continue
                     results.append(
-                        self.tag(image, enable_auto_namespace, rating_only, general_threshold, character_threshold, force_rating))
+                        self._tag_image(
+                            image,
+                            enable_auto_namespace,
+                            rating_only,
+                            general_threshold,
+                            character_threshold,
+                            force_rating,
+                        )
+                    )
                 case "video":
                     results.append(
-                        self.tag_video(
+                        self._tag_video(
                             content,
                             enable_auto_namespace,
                             rating_only,
                             general_threshold,
                             character_threshold,
-                            force_rating
-                        ))
+                            force_rating,
+                        )
+                    )
         return results
 
-    def tag_media(self,
-                  category: str,
-                  content: bytes,
-                  enable_auto_namespace: bool = False,
-                  rating_only: bool = False,
-                  general_threshold: float = 0.7,
-                  character_threshold: float = 0.7,
-                  force_rating: bool = False) -> list[tuple[str, list[str]]]:
+    def tag_media(
+        self,
+        category: str,
+        content: bytes,
+        enable_auto_namespace: bool = False,
+        rating_only: bool = False,
+        general_threshold: float = 0.7,
+        character_threshold: float = 0.7,
+        force_rating: bool = False,
+    ) -> list[tuple[str, list[str]]]:
+        """
+        批注单个媒体文件
+
+        Args:
+            category (str): 所属类别，`video`/`image`
+            content (bytes): 文件二进制内容
+            enable_auto_namespace (bool, optional): 允许为标注内容自动添加所属的命名空间 (如`char:`、`series:`)。Defaults to False.
+            rating_only (bool, optional): 仅进行评级. Defaults to False.
+            general_threshold (float, optional): 通用标签的接受阈值. Defaults to 0.7.
+            character_threshold (float, optional): 角色标签的接受阈值. Defaults to 0.7.
+            force_rating (bool, optional): 强制评级. Defaults to False.
+
+        Returns:
+            list[tuple[str, list[str]]]: 包含标注结果的列表
+        """
         results: list[tuple[str, list[str]]] = []
         match category:
             case "image":
@@ -412,16 +551,26 @@ class TaggerModel:
                     logger.warning(f"Failed to open image: {e}, skipping...")
                     return [("error", [])]
                 results.append(
-                    self.tag(image, enable_auto_namespace, rating_only, general_threshold, character_threshold, force_rating))
+                    self._tag_image(
+                        image,
+                        enable_auto_namespace,
+                        rating_only,
+                        general_threshold,
+                        character_threshold,
+                        force_rating,
+                    )
+                )
             case "video":
                 results.append(
-                    self.tag_video(
+                    self._tag_video(
                         content,
                         enable_auto_namespace,
                         rating_only,
                         general_threshold,
-                        character_threshold, force_rating
-                    ))
+                        character_threshold,
+                        force_rating,
+                    )
+                )
         return results
 
     @classmethod
@@ -431,32 +580,31 @@ class TaggerModel:
             if not iter_path.is_dir():
                 continue
             model_name = iter_path.name
-            if not (iter_path/"metainfo.yaml").is_file():
+            if not (iter_path / "metainfo.yaml").is_file():
                 logger.error(
-                    f"Path models/{model_name} does not have metainfo.yaml, skipping.")
+                    f"Path models/{model_name} does not have metainfo.yaml, skipping."
+                )
                 continue
             try:
-                with open(iter_path/"metainfo.yaml", "r") as f:
+                with open(iter_path / "metainfo.yaml", "r") as f:
                     metadata = yaml.safe_load(f)
 
             except yaml.YAMLError as e:
                 # 捕获所有 YAML 语法错误
-                meta_info_path = iter_path/"metainfo.yaml"
+                meta_info_path = iter_path / "metainfo.yaml"
                 logger.error(
-                    f"Bad YAML Syntax in {meta_info_path}. Please check about indent and illegal character:\n {e}")
+                    f"Bad YAML Syntax in {meta_info_path}. Please check about indent and illegal character:\n {e}"
+                )
                 continue
 
             except UnicodeDecodeError:
-                meta_info_path = iter_path/"metainfo.yaml"
+                meta_info_path = iter_path / "metainfo.yaml"
                 logger.error(
-                    f"File Encoding Error in {meta_info_path}. Please save your YAML using UTF-8 encoding.")
+                    f"File Encoding Error in {meta_info_path}. Please save your YAML using UTF-8 encoding."
+                )
                 continue
-            except Exception as e:
-                logger.error(
-                    f"Unexpected error happened when loading model {model_name}'s metainfo.\nPlease CREATE A NEW ISSUE:\n {e}")
-                raise typer.Exit(1)
             metadata["checkpoint_path"] = (
-                iter_path / metadata["checkpoint_path"]).as_posix()
-            metadata["tag_path"] = (
-                iter_path / metadata["tag_path"]).as_posix()
+                iter_path / metadata["checkpoint_path"]
+            ).as_posix()
+            metadata["tag_path"] = (iter_path / metadata["tag_path"]).as_posix()
             cls.REGISTRY[model_name] = metadata
