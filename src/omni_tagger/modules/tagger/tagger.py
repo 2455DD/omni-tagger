@@ -1,3 +1,4 @@
+import dataclasses
 import importlib
 import re
 import tempfile
@@ -13,6 +14,7 @@ import yaml
 from imgutils.tagging.format import remove_underline
 from imgutils.tagging.overlap import drop_overlap_tags
 from imgutils.tagging.wd14 import MODEL_NAMES as WD14_MODEL_NAMES
+from imgutils.validate import anime_dbrating
 from loguru import logger
 from PIL import Image, ImageFile
 from rich.progress import track
@@ -53,6 +55,27 @@ KAOMOJIS = [  # 颜文字
     "|_|",
     "||_||",
 ]
+
+
+@dataclasses.dataclass
+class TagResponse:
+    """
+    标注后的结果
+
+    Attributes:
+        is_error(bool): 发生报错，默认为False
+        err_message(str): 报错信息，is_error为False时置空
+        rating(str): 评级，包括safe , sensitive ,questionable ,explicit
+        chars(list[str]): 角色标签
+        tags(list[str]): 其他标签
+    """
+
+    is_error: bool = False
+    err_message: str = ""
+
+    rating: str
+    tags: list[str] = dataclasses.field(default_factory=list)
+    characters: list[str] = dataclasses.field(default_factory=list)
 
 
 class TaggerModel:
@@ -204,7 +227,11 @@ class TaggerModel:
         enable_auto_namespace: bool = False,
         rating_only: bool = False,
         threshold: float = 0.7,
-    ) -> tuple[str, list[str]]:
+    ) -> TagResponse:
+        """使用Onnx模型/自定义模型进行标记，
+
+        不是很推荐，因为无法识别人物。
+        """
         image = self.preprocess(image)
         tag_confidents = self.model(image)
         rating = "none"
@@ -216,46 +243,50 @@ class TaggerModel:
             tags = dict(tag_confidents[self.num_rating :].values)
 
             ratings["none"] = 0.0
-            for key in ratings.keys():  # noqa: PLC0206, SIM118
-                if ratings[key] > ratings[rating]:
-                    rating = key
+            for tag in ratings.keys():  # noqa: PLC0206, SIM118
+                if ratings[tag] > ratings[rating]:
+                    rating = tag
         else:
             tags = dict(tag_confidents.values)  # all tags are regular tags
 
         clipped_tags = []
-        _tags: list[str] = []
-        # Select Rating Tags
+        characters = []
+        # Drop tags which has lower score than threshold
         if not rating_only:
-            for key in tags:
-                if tags[key] > threshold:
-                    _tags.append(key)
-                    clipped_tags.append(
-                        key.replace("_", " ") if key not in KAOMOJIS else key
-                    )
-        if enable_auto_namespace:
-            clipped_tags.clear()
-            for tag in _tags:
+            for tag in tags:
+                if tags[tag] < threshold:
+                    # dropped
+                    continue
+                # _tag = tag
                 try:
                     category = self.tag_helper.query(tag)
                 except KeyError:
                     logger.error(f"{tag} is not found in selected_tag")
                     clipped_tags.append(tag)
                     continue
-                if tag not in KAOMOJIS:
-                    tag = tag.replace("_", " ")
-                if category == "rating":
-                    continue
-                elif category != "general":
-                    clipped_tags.append(category + ":" + tag)
-                else:
-                    clipped_tags.append(tag)
+                tag = tag.replace("_", " ") if tag not in KAOMOJIS else tag
 
-        if self.has_rating:
-            clipped_tags.append("rating:" + rating)
-            logger.debug("Tag Img/Frame:" + rating + "\nTags:" + ",".join(clipped_tags))
+                if enable_auto_namespace:
+                    if category == "rating":
+                        continue
+                    elif category != "general":
+                        if category == "character":
+                            characters.append(tag)
+                        clipped_tags.append(category + ":" + tag)
+                    else:
+                        # general tag
+                        clipped_tags.append(tag)
+
+            if self.has_rating:
+                clipped_tags.append("rating:" + rating)
+                logger.debug(
+                    "Tag Img/Frame:" + rating + "\nTags:" + ",".join(clipped_tags)
+                )
+            else:
+                logger.debug("Tag Img/Frame:" + "\nTags:" + ",".join(clipped_tags))
         else:
-            logger.debug("Tag Img/Frame:" + "\nTags:" + ",".join(clipped_tags))
-        return rating, clipped_tags
+            clipped_tags = [rating]
+        return TagResponse(rating=rating, tags=clipped_tags, characters=characters)
 
     def _tag_by_imgutils(
         self,
@@ -265,76 +296,62 @@ class TaggerModel:
         character_threshold: float = 0.7,
         general_threshold: float = 0.7,
         force_rating: bool = False,
-    ) -> tuple[str, list[str]]:
-        if rating_only and not self.has_rating:
-            typer.echo(
-                "[yellow]Warning: Model does not support rating, but rating_only is set to True.[/yellow]\n\
-                       Using [bold red]'wd14/SwinV2_v3'[/bold red] as rating model"
-            )
-            _original_function = self.tag_function
-            from imgutils.tagging.wd14 import get_wd14_tags
-
-            self.tag_function = get_wd14_tags
+    ) -> TagResponse:
+        if rating_only:
+            rating, _ = anime_dbrating(image)
+            return TagResponse(rating=rating)
         if self.variant is not None:
             logger.debug(f"Using model variant {self.variant}")
             self.tag_function = partial(self.tag_function, model_name=self.variant)
-        if rating_only:
-            rating = self.tag_function(image, fmt=("rating"))
-            tags = []
+
+        chars: list[str] = []
+        if self.has_rating:
+            rating, general, chars = self.tag_function(
+                image, fmt=("rating", "general", "character")
+            )
+            tags = list(general.keys()).copy()
+            if enable_auto_namespace:
+                tags.extend([f"character:{char}" for char in chars])
+            else:
+                tags.extend(chars)
             rating = max(rating, key=rating.get)
         else:
-            if self.has_rating:
-                rating, general, chars = self.tag_function(
-                    image, fmt=("rating", "general", "character")
+            rating, _ = anime_dbrating(image)
+            if enable_auto_namespace:
+                tags.append("rating:" + rating)
+            if self.model_name.startswith("pixai"):
+                general, ip2chars = self.tag_function(
+                    image,
+                    fmt=("general", "ips_mapping"),
+                    thresholds={
+                        "general": general_threshold,
+                        "character": character_threshold,
+                    },
                 )
                 tags = list(general.keys()).copy()
+                for char, ips in ip2chars.items():
+                    chars.append(char)
+                    if enable_auto_namespace:
+                        tags.append("character:" + char)
+                        tags.extend([f"series:{ip}" for ip in ips])
+                    else:
+                        tags.append(char)
+                        tags.extend(ips)
+            else:
+                general, chars = self.tag_function(image, fmt=("general", "character"))
+                tags = general.copy()
                 if enable_auto_namespace:
                     tags.extend(
                         [f"character:{char}" for char in chars if char not in KAOMOJIS]
                     )
                 else:
                     tags.extend(chars)
-                rating = max(rating, key=rating.get)
-            else:
-                rating = None
-                if self.model_name.startswith("pixai"):
-                    general, ip2chars = self.tag_function(
-                        image,
-                        fmt=("general", "ips_mapping"),
-                        thresholds={
-                            "general": general_threshold,
-                            "character": character_threshold,
-                        },
-                    )
-                    tags = list(general.keys()).copy()
-                    for char, ips in ip2chars.items():
-                        if enable_auto_namespace:
-                            tags.append("character:" + char)
-                            tags.extend([f"series:{ip}" for ip in ips])
-                        else:
-                            tags.append(char)
-                            tags.extend(ips)
-                else:
-                    general, chars = self.tag_function(
-                        image, fmt=("general", "character")
-                    )
-                    tags = general.copy()
-                    if enable_auto_namespace:
-                        tags.extend(
-                            [
-                                f"character:{char}"
-                                for char in chars
-                                if char not in KAOMOJIS
-                            ]
-                        )
-                    else:
-                        tags.extend(chars)
         tags = list(set(tags))
         tags = list(map(remove_underline, tags))
         tags = drop_overlap_tags(tags)
-        if rating_only and not self.has_rating:
-            self.tag_function = _original_function
-        return rating, tags
+
+        chars = list(map(remove_underline), chars)
+        return TagResponse(rating=rating, tags=tags, characters=chars)
 
     def _tag_image(
         self,
@@ -344,8 +361,12 @@ class TaggerModel:
         character_threshold: float = 0.7,
         general_threshold: float = 0.7,
         force_rating: bool = False,
-    ) -> tuple[str, list[str]]:
-        """标注单个照片，根据是否为自定义模型模式进行推理"""
+    ) -> TagResponse:
+        """标注单个照片，根据是否为自定义模型模式进行推理,
+
+        Returns:
+            TagResponse
+        """
         if self.use_custom_model:
             return self._tag_onnx(
                 image, enable_auto_namespace, rating_only, general_threshold
@@ -368,7 +389,7 @@ class TaggerModel:
         character_threshold: float = 0.35,
         general_threshold: float = 0.7,
         force_rating: bool = False,
-    ) -> tuple[str | None, list]:
+    ) -> TagResponse  :
         """标注视频内容，
         由于没有现成的专用标注模型，选择从视频均匀采样多张图片进行标注最后进行聚合。
         """
@@ -422,12 +443,15 @@ class TaggerModel:
                 # 处理 Rating (记录每一帧的最高评级)
                 if self.has_rating:
                     current_rating = rating
-                    if (
-                        highest_rating is None
-                        or rating_sequence[current_rating]
-                        > rating_sequence[highest_rating]
-                    ):
-                        highest_rating = current_rating
+                else:
+                    current_rating = anime_dbrating(image)
+
+                if (
+                    highest_rating is None
+                    or rating_sequence[current_rating] > rating_sequence[highest_rating]
+                ):
+                    highest_rating = current_rating
+
                 tags = list(set(tags))
                 tags = list(map(remove_underline, tags))
                 tags = drop_overlap_tags(tags)
@@ -438,22 +462,24 @@ class TaggerModel:
 
         # 3. 汇总结果
         # 最终 Rating 取出现频率最高的一个
-        final_rating = highest_rating or None
+        final_rating = highest_rating
 
         # 最终 Tags 去重（或者你可以根据出现频率过滤，比如至少在两帧中出现的标签）
         unique_tags = list(set(all_frame_tags))
         unique_tags = drop_overlap_tags(unique_tags)
 
         if self.has_rating and final_rating is None:
-            final_rating = "unknown"
-            logger.info(f"No rating found?\n{','.join(unique_tags)}")
+            final_rating = "explicit"
+            logger.info(
+                f"No rating found?\n{','.join(unique_tags)}.\nAssumes it's explicit"
+            )
         # --- 原有的输出逻辑 ---
         if final_rating is None:
-            final_rating = "no_rating"
-        logger.debug("Tag Video:" + final_rating + "\nTags:" + ",".join(unique_tags))
-
-        if self.has_rating:
+            final_rating = ""
+        else:
             unique_tags.append("rating:" + final_rating)
+
+        logger.debug("Tag Video:" + final_rating + "\nTags:" + ",".join(unique_tags))
 
         return final_rating, unique_tags
 
@@ -471,9 +497,11 @@ class TaggerModel:
 
         Args:
             contents (list[tuple[str, str, bytes]]): 多媒体文件信息的三元组，其内容分别是：
-                - 多媒体文件类别: `image`/`video`
-                - 多媒体文件对应哈希：SHA256，仅为接口适配，本函数中实际未使用
-                - 多媒体文件内容：二进制
+                1. 多媒体文件类别: `image`/`video`
+                2. 多媒体文件名称：
+                    - Hydrus会传递SHA256，仅为接口适配，本函数中实际未使用
+                    - 文件会给无后缀名的文件名
+                3. 多媒体文件内容：二进制
             enable_auto_namespace (bool, optional): 允许为标注内容自动添加所属的命名空间 (如`char:`、`series:`)。Defaults to False.
             rating_only (bool, optional): 仅进行评级. Defaults to False.
             general_threshold (float, optional): 通用标签的接受阈值. Defaults to 0.7.

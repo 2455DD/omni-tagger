@@ -6,6 +6,7 @@ Author: Cannedfish
 """
 
 from pathlib import Path
+from string import Formatter
 from typing import Annotated
 
 import typer
@@ -16,11 +17,16 @@ from rich.progress import Progress, SpinnerColumn, TextColumn, track
 
 from omni_tagger.config import AppSetting
 from omni_tagger.config.state import QuestionaryState
-from omni_tagger.modules.hydrus import HydrusClient
-from omni_tagger.modules.tagger import TaggerModel
+from omni_tagger.modules.tagger import TaggerModel, TagResponse
+from omni_tagger.utils.literals import (
+    FILE_EXTENSIONS_IMAGE,
+    FILE_EXTENSIONS_VIDEO,
+    SUPPORT_RENAME_TEMPLATE_FIELDS,
+)
 from omni_tagger.utils.pretty_print import print_dict
 
-file_tag_typer = typer.Typer()
+file_tag_typer = typer.Typer(help="Tag media files located in given paths")
+config: AppSetting = AppSetting()
 
 
 @file_tag_typer.callback()
@@ -50,23 +56,38 @@ def print_model():
         print_dict(v, title=f"第{i + 1}个模型{k}注册表")
         print("=" * 30)
 
+
+def _validate_path(paths: list[Path] | Path):
+    """
+    检查路径合法性
+
+    Args:
+        paths (list[Path] | Path):
+
+    Raises:
+        typer.BadParameter: 路径不合法
+    """
+    if (paths is list and any(not path.exists() for path in paths)) or (
+        isinstance(paths, Path) and not paths.exists()
+    ):
+        raise typer.BadParameter("Path doesn't exist")
+
+
 @file_tag_typer.command(name="eval")
 def file_eval_tag(
     paths: Annotated[
-        list[str],
+        list[Path] | Path,
         typer.Argument(
-            default_factory=get_hashes_from_clipboard,
-            help="hashes of target media",
-            callback=
+            help="Path(s) of the target files/folders", callback=_validate_path
         ),
     ],
     general_threshold: Annotated[
         float,
-        typer.Option("--general_threshold", help="threshold to accept tags"),
+        typer.Option("--general-threshold", help="threshold to accept tags"),
     ] = -1,
     character_threshold: Annotated[
         float,
-        typer.Option("--character_threshold", help="threshold to accept tags"),
+        typer.Option("--character-threshold", help="threshold to accept tags"),
     ] = -1,
     enable_auto_namespace: Annotated[
         bool,
@@ -82,9 +103,49 @@ def file_eval_tag(
             help="Let model decide auto namespace",
         ),
     ] = False,
+    rename_file: Annotated[
+        bool,
+        typer.Option(
+            "--rename",
+            help="Enable file rename following the template set in the config file",
+        ),
+    ] = False,
+    template_str: Annotated[
+        str,
+        typer.Option(
+            "--template",
+            help=(
+                "Set renaming template."
+                "Only works when enable --rename."
+                "Use `omni_tagger help "
+            ),
+        ),
+    ] = config.template,
 ):
+    """
+    为文件系统中的多媒体文件进行标注
+
+    对给定路径的所有多媒体文件进行标注，标注结果保存为Sidecar文件（原文件名.json），
+    当启用`--recursive`时递归所有子文件夹至给定`--depth N`，不给出深度则无限递归。
+    当启用`--rename`时会使用配置中设定的模板进行插值重命名后再保存Sidecar
+    """
+
     _initialze()
-    config: AppSetting = AppSetting()
+    # Read Config
+    if general_threshold < 0:
+        general_threshold = config.general_threshold
+    if character_threshold < 0:
+        character_threshold = config.character_threshold
+    if rename_file:
+        formatter: Formatter = Formatter()
+        # Validation
+        for literal, field_name, field_spec, conv in formatter.parse(template_str):
+            if field_name:
+                if not field_name in SUPPORT_RENAME_TEMPLATE_FIELDS:
+                    raise typer.BadParameter(
+                        f"Field `{field_name}` in template `{template_str}` is not supported,check `omni_tagger man template`"
+                    )
+
     questionary_state = QuestionaryState()
 
     last_used_model, last_used_variant = None, None
@@ -137,20 +198,29 @@ def file_eval_tag(
 
     questionary_state.save_state()
 
-    client = HydrusClient(
-        config.hydrus.api_key, config.hydrus.endpoint, config.hydrus.tag_service
-    )
+    video_contents: list[tuple[str, str, bytes]] = []
+    other_contents: list[tuple[str, str, bytes]] = []
+    # Prepare File IO and Tuples
+    if isinstance(paths, list):
+        for path in paths:
+            file_content = path.read_bytes()
+            if path.suffix in FILE_EXTENSIONS_IMAGE:
+                other_contents.append(("image", path.stem, file_content))
+            elif path.suffix in FILE_EXTENSIONS_VIDEO:
+                video_contents.append(("video", path.stem, file_content))
+    elif isinstance(paths, Path):
+        path: Path = paths
+        if path.suffix in FILE_EXTENSIONS_IMAGE:
+            other_contents.append(("image", path.stem, file_content))
+        elif path.suffix in FILE_EXTENSIONS_VIDEO:
+            video_contents.append(("video", path.stem, file_content))
 
     tagger = TaggerModel(model_select, var_select)
 
-    if general_threshold < 0:
-        general_threshold = config.general_threshold
-    if character_threshold < 0:
-        character_threshold = config.character_threshold
+    def _save_metadata(data, path):
+        pass
 
-    contents = client.pull_medias(hashes)
-    video_contents = [content for content in contents if content[0] == "video"]
-    other_contents = [content for content in contents if content[0] != "video"]
+    # Videos Tagging
     if len(video_contents) != 0:
         for content in track(video_contents, description="Tagging Video"):
             with Progress(
@@ -175,6 +245,9 @@ def file_eval_tag(
                 task = progress.add_task("Pushing", total=1)
                 query_tags[0][1].append("meta:ai tagged")
                 progress.update(task, completed=True)
+
+                _save_metadata()
+
                 client.push_tag(hash, query_tags[0][1])
     with Progress(
         SpinnerColumn(),

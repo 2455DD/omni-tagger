@@ -1,2 +1,3 @@
-from .tagger import TaggerModel
-__all__ = ["TaggerModel"]
+from .tagger import TaggerModel, TagResponse
+
+__all__ = ["TagResponse", "TaggerModel"]

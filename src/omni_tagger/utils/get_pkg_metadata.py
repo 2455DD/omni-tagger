@@ -1,5 +1,6 @@
 from importlib.metadata import metadata
 
+
 def get_my_pkg_metadata():
     try:
         _metadata = metadata("omni-anime-tagger")

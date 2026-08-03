@@ -14,7 +14,10 @@ from omni_tagger.modules.hydrus import HydrusClient
 from omni_tagger.modules.tagger import TaggerModel
 from omni_tagger.utils.pretty_print import print_dict
 
-hydrus_app = typer.Typer()
+hydrus_app = typer.Typer(
+    help="Tag medias in the Hydrus Network",
+    suggest_commands=True,
+)
 
 
 def get_hashes_from_clipboard(limit: int = -1) -> list[str] | str:

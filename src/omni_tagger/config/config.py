@@ -52,6 +52,9 @@ class AppSetting(BaseSettings):
         description="Directory to store custom models",
     )
 
+    rename_template: str =Field(
+        "$rating: $"
+    )
     hydrus: HydrusConfig = Field(
         default=HydrusConfig(
             api_key="", endpoint="http://localhost:45869", tag_service="Omni_tagged"
@@ -65,6 +68,7 @@ class AppSetting(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
+
 
     def save(self):
         config_path = get_config_path()
